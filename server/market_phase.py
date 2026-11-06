@@ -180,6 +180,16 @@ def compute_daily_series(conn, window_days: int = _WINDOW_DAYS) -> list[dict]:
             "promo_rate": promo,
             "seal_rate": seal,
         })
+    # 收盘同步写了一半：最后一天只入库了零星个股（无任何涨停），聚合出来是一片 0。
+    # 这不是「今天没有涨停」，而是「今天还没同步完」——若照原样返回，情绪周期会
+    # 拿着高度 0 的假读数去算阶段。只丢末尾连续的全零行（历史中间的空档不动）。
+    dropped = 0
+    while len(rows) > 1 and not rows[-1]["first_board"] and not rows[-1]["height"]:
+        rows.pop()
+        dropped += 1
+    if dropped:
+        logger.info("compute_daily_series: 剔除末尾 %d 个未同步完的交易日（%s 之后）",
+                    dropped, rows[-1]["date"] if rows else "-")
     logger.info("compute_daily_series: %d 交易日, 耗时 %.2fs", len(rows), time.time() - t0)
     return rows
 

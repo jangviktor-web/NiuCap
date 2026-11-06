@@ -1572,6 +1572,7 @@ td .starbtn{font-size:16px}
     <button data-tab="strategy" data-group="pick">🔍 策略选股</button>
     <button data-tab="backtest" data-group="analysis">🧪 策略回测</button>
     <button data-tab="etf" data-group="pick">🏦 ETF筛选</button>
+    <button data-tab="etfflow" data-group="pick">💧 ETF资金</button>
     <button data-tab="screen" data-group="pick">🎯 条件选股</button>
     <button data-tab="history" data-group="pick">📜 历史选股</button>
     <button data-tab="stock" data-group="analysis">📈 个股分析</button>
@@ -1581,6 +1582,8 @@ td .starbtn{font-size:16px}
     <button data-tab="compare" data-group="analysis">⚖️ 多股对比</button>
     <button data-tab="factorlab" data-group="analysis">🧪 因子实验室</button>
     <button data-tab="news" data-group="watch">📰 快讯</button>
+    <button data-tab="review" data-group="watch">📋 复盘</button>
+    <button data-tab="rvhist" data-group="watch">📚 复盘历史</button>
     <button data-tab="alerts" data-group="mine">🔔 监控中心<span class="adot" id="alertDot" style="display:none"></span></button>
     <button data-tab="about" data-group="mine">ℹ️ 关于</button>
     <button data-tab="admin" id="tabBtnAdmin" style="display:none" data-group="mine">⚙️ 后台管理</button>
@@ -2378,6 +2381,27 @@ td .starbtn{font-size:16px}
   </div>
 
   <!-- ================= 条件选股 ================= -->
+  <div class="tab" id="tab-etfflow">
+    <div class="card">
+      <div class="card-h">
+        <h2>💧 ETF 资金观测</h2>
+        <div class="meta" id="efMeta">—</div>
+      </div>
+      <div class="card-b">
+        <div class="bbnote" style="margin-bottom:10px">
+          口径：<b>成交额（分钟累加）</b>，不是申赎净流入。申赎口径 = 份额变化 × 净值，需要日度份额历史，
+          面板正在每日采集，攒够 20 个交易日后开放「放量日 / 净申购热力图」。
+        </div>
+        <div style="display:flex;gap:10px;align-items:center;margin-bottom:10px;flex-wrap:wrap">
+          <button class="btn pri" id="efRun">🔄 刷新</button>
+          <span style="font-size:12px;color:var(--tx3)">20 大宽基/行业 ETF · 60 秒缓存 · 首次约 8 秒</span>
+        </div>
+        <div id="efBody"><div class="load"><span class="spin"></span>加载分钟数据…</div></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ================= 条件选股 ================= -->
   <div class="tab" id="tab-screen">
     <div class="card">
       <div class="card-h">
@@ -2736,6 +2760,33 @@ td .starbtn{font-size:16px}
       <div class="card-b" id="luBody">
         <div class="load"><span class="spin"></span>加载连板梯队…</div>
       </div>
+    </div>
+  </div>
+
+  <!-- ================= 复盘助手（吞并 stock-workspace-v3 模板，全自动零维护） ================= -->
+  <div class="tab" id="tab-review">
+    <div class="card">
+      <div class="card-h">
+        <h2>📋 每日复盘</h2>
+        <div class="meta" id="rvMeta">加载中…</div>
+      </div>
+      <div class="card-b" id="rvBody">
+        <div class="load"><span class="spin"></span>聚合指数/涨跌分布/涨停梯队/板块/外围…（服务冷启动时约 1 分钟，之后秒开）</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ================= 复盘历史（与每日复盘分开：回看是另一个任务） ================= -->
+  <div class="tab" id="tab-rvhist">
+    <div class="card">
+      <div class="card-h">
+        <h2>📚 复盘历史</h2>
+        <div class="meta" id="rvhMeta">每天收盘后自动固化一份 · 点任意一天回看</div>
+      </div>
+      <div class="card-b" id="rvHistList">
+        <div class="load"><span class="spin"></span>读取存档…</div>
+      </div>
+      <div id="rvHistDetail"></div>
     </div>
   </div>
 
@@ -3386,6 +3437,10 @@ function switchTab(want){
   if(want === 'factorlab' && !flState.loaded) loadFactorLab();
   // 懒加载：首次进入「连板梯队」时拉取（#100）
   if(want === 'limitup' && !luState.loaded) loadLimitup();
+  // 懒加载：首次进入「复盘」时拉取（吞并 stock-workspace-v3）
+  if(want === 'review' && !rvState.loaded && !rvState.busy) loadReview();
+  if(want === 'rvhist' && !rvState.histLoaded) loadReviewHist();
+  if(want === 'etfflow' && !efState.loaded && !efState.busy) loadEtfFlow();
   // 懒加载：首次进入「题材雷达」时拉取（#100）
   if(want === 'theme' && !thState.loaded) loadTheme();
   // 懒加载：首次进入「后台管理」时拉取
@@ -8816,6 +8871,305 @@ function loadCrowding(){
 }
 
 /* =========================================================================
+   复盘助手（吞并 stock-workspace-v3「A股复盘助手」）
+   原项目数据每天人工填进静态 JS（出现 undefined/日期错乱）；这里全部自动化：
+   一个 /api/review 聚合面板已有接口 + 新浪外围行情，前端纯渲染。
+   ========================================================================= */
+var rvState = {loaded:false, busy:false, aiBusy:false, histLoaded:false};
+
+/* AI 复盘解读：数据同源（/api/review），LLM 生成定调/主线/风险/关注；
+   未启用或失败降级为一行说明。缓存 30 分钟，重复点击不烧 Token。 */
+function loadReviewAi(){
+  if(rvState.aiBusy) return;
+  rvState.aiBusy = true;
+  var el = $('rvAiOut');
+  if(!el) return;
+  el.innerHTML = '<div class="load"><span class="spin"></span>AI 正在写复盘…</div>';
+  api('/api/review/analyze').then(function(r){
+    rvState.aiBusy = false;
+    if(!r || !r.ok){
+      el.innerHTML = '<div class="bbnote">AI 解读未生成：' + esc((r && r.reason) || '未知原因') +
+        '。下方数据区不受影响；在后台「AI 模型」启用后可用。</div>';
+      return;
+    }
+    /* 新模板（学原站复盘）：情绪定位徽章 + 一段话总评 + 主线演变 + 仓位/节奏/风控 + 明日变量分级；
+       兼容旧四字段格式（stage 为空则退回旧渲染） */
+    var h = '';
+    if(r.stage){
+      h += '<div class="bbdim"><span class="nm">情绪定位</span><span class="st"><b style="color:var(--acc)">' +
+        esc(r.stage) + '</b></span></div>';
+      if(r.summary) h += '<div class="bbdim"><span class="nm">今日总评</span><span class="st">' + esc(r.summary) + '</span></div>';
+      if(r.mainlines && r.mainlines.length){
+        h += '<div class="bbh2">主线演变</div>';
+        r.mainlines.forEach(function(x){
+          h += '<div class="bbdim"><span class="nm">' + esc(x.name) + '</span><span class="st">' + esc(x.note || '') + '</span></div>';
+        });
+      }
+      if(r.advice && (r.advice.position || r.advice.rhythm || r.advice.risk)){
+        h += '<div class="bbh2">仓位与操作</div>';
+        [['position','仓位'],['rhythm','节奏'],['risk','风控']].forEach(function(p){
+          if(r.advice[p[0]]) h += '<div class="bbdim"><span class="nm">' + p[1] + '</span><span class="st">' + esc(r.advice[p[0]]) + '</span></div>';
+        });
+      }
+      if(r.variables && r.variables.length){
+        h += '<div class="bbh2">明日变量（按重要性）</div>';
+        r.variables.forEach(function(x){
+          h += '<div class="bbdim"><span class="nm">' + esc(x.name) + '</span><span class="st">' + esc(x.note || '') + '</span></div>';
+        });
+      }
+    } else {
+      h = '<div class="bbdim"><span class="nm">市场定调</span><span class="st"><b>' +
+        esc(r.takeaway || '—') + '</b></span></div>';
+      if(r.mainline) h += '<div class="bbdim"><span class="nm">资金主线</span><span class="st">' + esc(r.mainline) + '</span></div>';
+      if(r.risk) h += '<div class="bbdim"><span class="nm">风险提示</span><span class="st">' + esc(r.risk) + '</span></div>';
+      if(r.watch && r.watch.length) h += '<div class="bbdim"><span class="nm">明日关注</span><span class="st">' +
+        esc(r.watch.join('；')) + '</span></div>';
+    }
+    h += '<div class="bbnote">AI 基于本页数据生成（' + esc(r.generated_at || '') +
+      (r.cached ? ' · 缓存' : '') + '），只描述数据支持的事实，不预测不荐股。</div>';
+    el.innerHTML = h;
+  }).catch(function(e){
+    rvState.aiBusy = false;
+    el.innerHTML = '<div class="bbnote">AI 解读失败：' + esc(e.message) + '</div>';
+  });
+}
+
+/* 历史复盘存档：每天收盘自动固化一份，这里列最近 N 天（点开看存档摘要） */
+function loadReviewHist(){
+  var w = $('rvHistList');
+  if(!w) return;
+  w.innerHTML = '<div class="load"><span class="spin"></span>读取存档…</div>';
+  api('/api/review/history?n=30').then(function(r){
+    var items = (r && r.items) || [];
+    if(!items.length){
+      w.innerHTML = '<div class="bbnote">还没有存档。每天收盘后 15:05 起自动固化一份，第二天就能在这里回看。</div>';
+      return;
+    }
+    var h = '<div class="bbgrp" style="grid-template-columns:1fr">';
+    items.forEach(function(x){
+      h += '<div class="bbdim" style="cursor:pointer" onclick="_rvOpenHist(\'' + x.date + '\',this)">' +
+        '<span class="nm">' + esc(x.date) +
+        '</span><span class="st">涨停 ' + (x.up_limit != null ? x.up_limit : '—') +
+        ' 家 · 情绪「' + esc(PHASE_LABEL[x.phase] || x.phase || '—') + '」' +
+        (x.has_ai ? ' · 含AI解读' : '') + ' ▾</span></div>';
+    });
+    w.innerHTML = h + '</div>';
+    var detail = $('rvHistDetail');
+    if(detail) detail.innerHTML = '';
+  }).catch(function(e){ w.innerHTML = '<div class="bbnote">存档读取失败：' + esc(e.message) + '</div>'; });
+}
+
+/* 展开某天历史存档的完整报告（数据摘要 + 当天的 AI 解读）；再点一次收起 */
+function _rvOpenHist(date, row){
+  var box = $('rvHistDetail');
+  if(!box) return;
+  if(box.dataset.open === date){ box.innerHTML = ''; box.dataset.open = ''; return; }
+  box.dataset.open = date;
+  box.innerHTML = '<div class="load"><span class="spin"></span>读取 ' + esc(date) + ' 存档…</div>';
+  api('/api/review/history?date=' + encodeURIComponent(date)).then(function(r){
+    if(!r || !r.ok){ box.innerHTML = '<div class="bbnote">存档读取失败</div>'; return; }
+    var d = r.data || {}, ai = r.ai || {}, h = '';
+    h += '<div class="bbh2" style="margin-top:18px">' + esc(r.date) + ' 存档详情<span class="sub">收盘后自动固化的当天快照</span></div>';
+    /* 当天数据摘要 */
+    var parts = [];
+    (d.indices || []).forEach(function(x){
+      if(x.name === '两市成交额') parts.push('成交 ' + (x.price/1).toFixed(0) + ' 亿');
+      else parts.push(x.name + ' <b style="color:' + _rvChgColor(x.change_pct) + '">' +
+        (x.change_pct > 0 ? '+' : '') + x.change_pct.toFixed(2) + '%</b>');
+    });
+    var br = d.breadth || {};
+    if(br.up != null) parts.push('涨跌 ' + br.up + ':' + br.down + '、涨停 ' + br.up_limit + '、跌停 ' + br.down_limit);
+    var ld = d.ladder || {};
+    if(ld.max_height != null) parts.push('最高 ' + ld.max_height + ' 板 · 情绪「' + esc(PHASE_LABEL[ld.phase] || ld.phase || '—') + '」');
+    h += '<div class="bbdim"><span class="nm">当天行情</span><span class="st">' + parts.join('，') + '</span></div>';
+    (d.sectors && d.sectors.top || []).slice(0,4).forEach(function(x){
+      h += '<div class="bbdim"><span class="nm">' + esc(x.name) + '</span><span class="st">' +
+        '<b style="color:var(--up)">' + (x.chg > 0 ? '+' : '') + x.chg.toFixed(2) + '%</b>' +
+        (x.leader ? ' · 龙头 ' + esc(x.leader) : '') + '</span></div>';
+    });
+    /* 当天 AI 解读（与今日同款模板渲染） */
+    if(ai && ai.ok){
+      h += '<div class="bbh2">当天 AI 解读</div>';
+      if(ai.stage) h += '<div class="bbdim"><span class="nm">情绪定位</span><span class="st"><b style="color:var(--acc)">' + esc(ai.stage) + '</b></span></div>';
+      if(ai.summary) h += '<div class="bbdim"><span class="nm">今日总评</span><span class="st">' + esc(ai.summary) + '</span></div>';
+      (ai.mainlines || []).forEach(function(x){
+        h += '<div class="bbdim"><span class="nm">' + esc(x.name) + '</span><span class="st">' + esc(x.note || '') + '</span></div>';
+      });
+      if(ai.advice){
+        [['position','仓位'],['rhythm','节奏'],['risk','风控']].forEach(function(p){
+          if(ai.advice[p[0]]) h += '<div class="bbdim"><span class="nm">' + p[1] + '</span><span class="st">' + esc(ai.advice[p[0]]) + '</span></div>';
+        });
+      }
+      (ai.variables || []).forEach(function(x){
+        h += '<div class="bbdim"><span class="nm">' + esc(x.name) + '</span><span class="st">' + esc(x.note || '') + '</span></div>';
+      });
+      if(!ai.stage && ai.takeaway) h += '<div class="bbdim"><span class="nm">市场定调</span><span class="st">' + esc(ai.takeaway) + '</span></div>';
+    } else {
+      h += '<div class="bbnote">当天没有 AI 解读（可能生成时 LLM 未启用）</div>';
+    }
+    box.innerHTML = h;
+  }).catch(function(e){ box.innerHTML = '<div class="bbnote">存档读取失败：' + esc(e.message) + '</div>'; });
+}
+
+function _rvChgColor(v){
+  return v > 0 ? 'var(--up)' : v < 0 ? 'var(--dn)' : 'var(--tx3)';
+}
+function loadReview(){
+  var el = $('rvBody'), meta = $('rvMeta');
+  if(!el || rvState.busy) return;
+  rvState.busy = true;
+  api('/api/review').then(function(d){
+    rvState.busy = false;
+    if(!d || !d.ok){
+      die(el, '复盘数据暂不可用：' + ((d && d.error) || (d && d.missing && d.missing.join('、')) || '上游未就绪'));
+      meta.textContent = '数据暂缺';
+      return;
+    }
+    rvState.loaded = true;
+    meta.innerHTML = esc((d.from_cache ? '今日报告已固化（' + d.cache_date + ' 收盘后生成，不再重复刷新）'
+      : '盘中实时 · 收盘后自动固化')) +
+      ' · <a href="javascript:;" onclick="switchTab(\'rvhist\')" style="color:var(--accent);text-decoration:none">复盘历史 →</a>';
+    var h = '';
+    // —— AI 复盘解读（原站人工「定调/主线」的自动化替代）——
+    h += '<div class="bbh2">AI 复盘解读<span class="sub">同一份数据喂给面板 AI 生成，收盘后固化一份</span></div>' +
+      '<div id="rvAiOut"><div class="load"><span class="spin"></span>AI 正在写复盘…</div></div>';
+
+    // —— 大盘指数 ——
+    var idx = d.indices || [], amt = null;
+    idx = idx.filter(function(x){
+      if(x.code === 'amount'){ amt = x.price; return false; }
+      return true;
+    });
+    h += '<div class="bbh2">大盘概况</div><div class="bbgrp" style="grid-template-columns:repeat(auto-fit,minmax(130px,1fr))">';
+    idx.forEach(function(x){
+      var c = _rvChgColor(x.change_pct);
+      h += '<div style="text-align:center;padding:8px 4px">' +
+        '<div style="font-size:12px;color:var(--tx2)">' + esc(x.name || '') + '</div>' +
+        '<div style="font-size:20px;font-weight:600;color:' + c + '">' +
+        (x.price != null ? Number(x.price).toFixed(2) : '—') + '</div>' +
+        '<div style="font-size:12px;color:' + c + '">' +
+        (x.change_pct != null ? (x.change_pct > 0 ? '+' : '') + x.change_pct.toFixed(2) + '%' : '—') + '</div></div>';
+    });
+    h += '</div>';
+    if(amt) h += '<div class="bbnote">两市成交额约 <b>' + Number(amt).toFixed(0) + ' 亿</b></div>';
+    // —— 涨跌分布 ——
+    var br = d.breadth || {};
+    if(br.up != null){
+      var tot = (br.up || 0) + (br.down || 0) + (br.flat || 0);
+      var pctUp = tot ? Math.round((br.up || 0) / tot * 100) : (br.up_ratio || 0);
+      h += '<div class="bbh2">涨跌分布</div>' +
+        '<div class="bbbar"><i class="red" style="width:' + pctUp + '%;background:var(--up)"></i>' +
+        '<i class="green" style="width:' + (100 - pctUp) + '%;background:var(--dn)"></i>' +
+        '<span class="bbpin" style="left:calc(' + pctUp + '% - 1px)"></span></div>' +
+        '<div class="bbgrp" style="grid-template-columns:repeat(auto-fit,minmax(110px,1fr));margin-top:8px">' +
+        '<div style="text-align:center"><div style="font-size:18px;font-weight:600;color:var(--up)">' + (br.up || 0) + '</div><div style="font-size:12px;color:var(--tx2)">上涨</div></div>' +
+        '<div style="text-align:center"><div style="font-size:18px;font-weight:600;color:var(--dn)">' + (br.down || 0) + '</div><div style="font-size:12px;color:var(--tx2)">下跌</div></div>' +
+        '<div style="text-align:center"><div style="font-size:18px;font-weight:600;color:var(--tx3)">' + (br.flat || 0) + '</div><div style="font-size:12px;color:var(--tx2)">平盘</div></div>' +
+        '<div style="text-align:center"><div style="font-size:18px;font-weight:600;color:var(--up)">' + (br.up_limit != null ? br.up_limit : '—') + '</div><div style="font-size:12px;color:var(--tx2)">涨停</div></div>' +
+        '<div style="text-align:center"><div style="font-size:18px;font-weight:600;color:var(--dn)">' + (br.down_limit != null ? br.down_limit : '—') + '</div><div style="font-size:12px;color:var(--tx2)">跌停</div></div>' +
+        '</div>';
+    }
+    // —— 涨停梯队 / 情绪周期 ——
+    var ld = d.ladder || {};
+    if(ld && !ld.error && ld.max_height != null){
+      h += '<div class="bbh2">涨停梯队<span class="sub">连板率 ' +
+        (ld.rate != null ? (ld.rate * 100).toFixed(1) + '%' : '—') +
+        ' · 最高 ' + ld.max_height + ' 板' +
+        (ld.phase ? ' · 情绪周期「' + esc(PHASE_LABEL[ld.phase] || ld.phase) + '」' : '') + '</span></div>';
+      var ld2 = ld.ladder || {};
+      Object.keys(ld2).forEach(function(k){
+        var g = ld2[k] || {};
+        h += '<div class="bbdim"><span class="nm">' + esc(k) + '（' + (g.count != null ? g.count : '—') + '）</span>' +
+          '<span class="st">' + esc((g.names || []).join('、')) + '</span></div>';
+      });
+    } else if(ld && ld.error){
+      h += '<div class="bbnote">涨停梯队暂不可用：' + esc(ld.error) + '</div>';
+    }
+    // —— 板块涨跌 ——
+    var sec = d.sectors || {};
+    if(sec.top && sec.top.length){
+      h += '<div class="bbh2">板块涨跌</div><div class="bbgrp" style="grid-template-columns:1fr 1fr">';
+      [['领涨', sec.top, 'var(--up)'], ['领跌', sec.bottom, 'var(--dn)']].forEach(function(p){
+        h += '<div><div style="font-size:12px;color:var(--tx2);margin-bottom:4px">' + p[0] + '</div>';
+        p[1].forEach(function(x){
+          h += '<div style="display:flex;justify-content:space-between;font-size:13px;padding:2px 0">' +
+            '<span>' + esc(x.name || '') +
+            (x.leader ? '<span style="color:var(--tx3)"> · ' + esc(x.leader) + '</span>' : '') + '</span>' +
+            '<span style="color:' + (p[2]) + '">' +
+            (x.chg != null ? (x.chg > 0 ? '+' : '') + x.chg.toFixed(2) + '%' : '—') + '</span></div>';
+        });
+        h += '</div>';
+      });
+      h += '</div>';
+    }
+    // —— 主力资金流向（sector_rank.main_net，万元→亿）——
+    var fd = d.funds || {};
+    if(fd.in && fd.in.length){
+      h += '<div class="bbh2">主力资金流向<span class="sub">行业净流入/流出 TOP5（亿元）</span></div>' +
+        '<div class="bbgrp" style="grid-template-columns:1fr 1fr">';
+      [['▲ 流入', fd.in, 'var(--up)'], ['▼ 流出', fd.out, 'var(--dn)']].forEach(function(p){
+        h += '<div><div style="font-size:12px;color:var(--tx2);margin-bottom:4px">' + p[0] + '</div>';
+        p[1].forEach(function(x){
+          h += '<div style="display:flex;justify-content:space-between;font-size:13px;padding:2px 0">' +
+            '<span>' + esc(x.name || '') + '</span>' +
+            '<span style="color:' + p[2] + '">' + (x.net != null ? x.net.toFixed(2) + ' 亿' : '—') + '</span></div>';
+        });
+        h += '</div>';
+      });
+      h += '</div>';
+    }
+    // —— 龙虎榜亮点 ——
+    var lb = d.lhb || [];
+    if(lb.length){
+      h += '<div class="bbh2">龙虎榜亮点<span class="sub">净买额 TOP（亿元）</span></div><div class="bbgrp" style="grid-template-columns:1fr">';
+      lb.forEach(function(x){
+        h += '<div class="bbdim"><span class="nm">' + esc(x.name || '') +
+          (x.chg != null ? ' <span style="color:var(--up)">' + (x.chg > 0 ? '+' : '') + x.chg.toFixed(1) + '%</span>' : '') +
+          '</span><span class="st">净买 ' + (x.net != null ? x.net.toFixed(2) + ' 亿' : '—') +
+          (x.reason ? ' · ' + esc(x.reason) : '') + '</span></div>';
+      });
+      h += '</div>';
+    }
+    // —— 当日快讯佐证 ——
+    var nw = d.news || [];
+    if(nw.length){
+      h += '<div class="bbh2">当日快讯<span class="sub">面板快讯流自动筛选，供对照 AI 解读</span></div><div class="bbgrp" style="grid-template-columns:1fr">';
+      nw.forEach(function(x){
+        var tag = x.tone === 'pos' ? '偏多' : x.tone === 'neg' ? '偏空' : '中性';
+        var tc = x.tone === 'pos' ? 'var(--up)' : x.tone === 'neg' ? 'var(--dn)' : 'var(--tx3)';
+        h += '<div class="bbdim"><span class="nm" style="color:' + tc + '">[' + tag + ']</span>' +
+          '<span class="st">' + esc(x.text || '') + '</span></div>';
+      });
+      h += '</div>';
+    }
+    // —— 隔夜外围 ——
+    var ov = d.overseas || [];
+    if(ov.length){
+      h += '<div class="bbh2">隔夜外围</div><div class="bbgrp" style="grid-template-columns:repeat(auto-fit,minmax(120px,1fr))">';
+      ov.forEach(function(x){
+        var c = _rvChgColor(x.change_pct);
+        h += '<div style="text-align:center;padding:6px 4px">' +
+          '<div style="font-size:12px;color:var(--tx2)">' + esc(x.name) + '</div>' +
+          '<div style="font-size:15px;font-weight:600;color:' + c + '">' +
+          (x.price != null ? Number(x.price).toLocaleString() : '—') + '</div>' +
+          '<div style="font-size:12px;color:' + c + '">' +
+          (x.change_pct != null ? (x.change_pct > 0 ? '+' : '') + x.change_pct.toFixed(2) + '%' : '') + '</div></div>';
+      });
+      h += '</div>';
+    }
+    if(d.missing && d.missing.length)
+      h += '<div class="bbnote">缺失维度：' + esc(d.missing.join('、')) + '（不影响其余区块）</div>';
+    h += '<div class="bbnote">模板吞并自 stock-workspace-v3「A股复盘助手」：原站数据靠每日人工维护（出现过 undefined 与日期错乱），' +
+      '这里同一套模板改为全部自动取数；文字解读由 AI 基于同源数据生成，只描述数据支持的事实。</div>';
+    el.innerHTML = h;
+    loadReviewAi();          // 必须在 innerHTML 之后：#rvAiOut 是刚插进去的
+  }).catch(function(e){
+    rvState.busy = false;
+    die(el, '复盘加载失败：' + e.message);
+  });
+}
+
+/* =========================================================================
    估值计算器：DCF（两阶段 FCF）/ PE 目标价 / DDM（两阶段股息）
    纯前端本地计算，无后端无数据源；参数敏感是模型本性，页面上如实写明
    ========================================================================= */
@@ -10242,6 +10596,128 @@ function loadStrategyList(){
     });
   }).catch(function(e){ die(el, '读取策略失败：' + e.message); });
 }
+
+/* =========================================================================
+   ETF 资金观测（第一期）：20 大 ETF 当日分钟累计成交额 + 当日资金榜
+   -------------------------------------------------------------------------
+   口径红线：全部是「成交口径」。申赎净流入要日度份额历史，第二期再说。
+   图表懒初始化：切走再切回要 dispose 重画，否则 ECharts 拿到零尺寸容器。
+   ========================================================================= */
+var efState = {loaded:false, busy:false, pick:null};
+var _efRun = document.getElementById('efRun');
+if(_efRun) _efRun.onclick = function(){ loadEtfFlow(true); };
+
+function loadEtfFlow(force){
+  var el = $('efBody');
+  if(!el || efState.busy) return;
+  efState.busy = true;
+  el.innerHTML = '<div class="load"><span class="spin"></span>拉取 20 只 ETF 分钟数据…（首次约 8 秒）</div>';
+  Promise.all([
+    api('/api/etf_flow/board'),
+    api('/api/etf_flow/top?n=15').catch(function(){ return {items:[]}; }),
+    api('/api/etf_flow/status?history=8').catch(function(){ return null; })
+  ]).then(function(a){
+    efState.busy = false; efState.loaded = true;
+    renderEtfFlow(a[0], a[1], a[2]);
+  }).catch(function(e){
+    efState.busy = false;
+    die(el, 'ETF 资金加载失败：' + e.message);
+  });
+}
+
+function renderEtfFlow(b, f, st){
+  var meta = $('efMeta'), el = $('efBody');
+  if(!b || !b.ok){ die(el, 'ETF 分钟数据暂不可用（' + ((b && b.got) || 0) + '/20）'); return; }
+  meta.textContent = '快照 ' + b.at + ' · 拿到 ' + b.got + '/' + b.total + ' 只 · 成交口径';
+  if(!efState.pick) efState.pick = b.rows[0].code;
+
+  var h = '';
+  // 采集状态条：定时任务每天 15:15 后采一次，页面不实时打源
+  if(st){
+    var line = st.today_done
+      ? '今日已采集（' + esc(st.last_at || '') + '）'
+      : '今日未采集，将在 ' + esc(st.schedule) + ' 后自动采一次';
+    h += '<div class="bbnote" style="margin-bottom:10px">⏱ 每日定时采集：' + line +
+      ' · 已积累 <b>' + (st.days || 0) + '</b> 个交易日（份额 ' + (st.share_days || 0) + ' 天）' +
+      (st.share_days >= 20 ? ' · 申赎口径已可用' : ' · 满 20 天后开放申赎净流入') + '</div>';
+  }
+  h += '<div class="bbh2">当日成交额排名<span class="sub">分钟累计 · 条形长度为相对首位的比例</span></div>';
+  h += '<div class="tblw" style="overflow:auto"><table class="bttbl"><thead><tr>' +
+    '<th style="text-align:left">名称</th><th>成交额(亿)</th><th>占比</th><th>涨跌幅</th><th style="text-align:left">强度</th>' +
+    '</tr></thead><tbody>';
+  var max = b.rows[0].amount || 1;
+  b.rows.forEach(function(r){
+    var chg = r.chg == null ? '—' : (r.chg > 0 ? '+' : '') + r.chg.toFixed(2) + '%';
+    var cc = r.chg > 0 ? 'up' : (r.chg < 0 ? 'down' : '');
+    h += '<tr style="cursor:pointer' + (r.code === efState.pick ? ';background:var(--bg2)' : '') +
+      '" data-efcode="' + esc(r.code) + '">' +
+      '<td style="text-align:left">' + esc(r.name) + '</td>' +
+      '<td>' + r.amount.toFixed(2) + '</td>' +
+      '<td>' + r.share.toFixed(2) + '%</td>' +
+      '<td class="' + cc + '">' + chg + '</td>' +
+      '<td style="text-align:left;width:38%"><div style="height:6px;border-radius:3px;background:var(--bg2)">' +
+      '<div style="height:6px;border-radius:3px;width:' + Math.max(2, r.amount / max * 100).toFixed(1) +
+      '%;background:var(--accent)"></div></div></td></tr>';
+  });
+  h += '</tbody></table></div>';
+
+  h += '<div class="bbh2">单只 ETF 当日分钟累计<span class="sub">点击上表任意一行切换 · 横轴为时间，纵轴为累计成交额(亿)</span></div>';
+  h += '<div id="efChart" style="height:300px"></div>';
+
+  var items = (f && f.items) || [];
+  h += '<div class="bbh2">当日资金榜<span class="sub">东财主力净流入（成交口径，非申赎）· ' +
+    esc((f && f.at) || '') + '</span></div>';
+  if(items.length){
+    h += '<div class="tblw" style="overflow:auto"><table class="bttbl"><thead><tr>' +
+      '<th style="text-align:left">名称</th><th>代码</th><th>涨跌幅</th><th>主力净流入(亿)</th></tr></thead><tbody>';
+    items.forEach(function(x){
+      var cc = x.chg > 0 ? 'up' : (x.chg < 0 ? 'down' : '');
+      h += '<tr><td style="text-align:left">' + esc(x.name) + '</td><td>' + esc(x.code) + '</td>' +
+        '<td class="' + cc + '">' + (x.chg == null ? '—' : (x.chg > 0 ? '+' : '') + Number(x.chg).toFixed(2) + '%') + '</td>' +
+        '<td class="' + (x.net > 0 ? 'up' : 'down') + '">' + (x.net > 0 ? '+' : '') + Number(x.net).toFixed(2) + '</td></tr>';
+    });
+    h += '</tbody></table></div>';
+  } else {
+    h += '<div class="bbnote">资金榜暂不可用（东财限流，收盘后自动重试），上方成交额排名不受影响。</div>';
+  }
+  h += '<div class="bbnote">' + esc(b.note || '') + '&nbsp;·&nbsp;' + esc((f && f.note) || '') + '</div>';
+  el.innerHTML = h;
+
+  Array.prototype.forEach.call(el.querySelectorAll('[data-efcode]'), function(tr){
+    tr.onclick = function(){
+      efState.pick = tr.getAttribute('data-efcode');
+      Array.prototype.forEach.call(el.querySelectorAll('[data-efcode]'), function(t){
+        t.style.background = t === tr ? 'var(--bg2)' : '';
+      });
+      drawEtfMin(b.rows.filter(function(r){ return r.code === efState.pick; })[0]);
+    };
+  });
+  drawEtfMin(b.rows.filter(function(r){ return r.code === efState.pick; })[0] || b.rows[0]);
+}
+
+function drawEtfMin(r){
+  if(!r || !r.mins || !r.mins.length) return;
+  var c = ec('efChart');
+  if(!c) return;
+  c.setOption({
+    grid: {left: 56, right: 20, top: 20, bottom: 30},
+    tooltip: {trigger: 'axis', backgroundColor: ecv('--ec-tip-bg'),
+              textStyle: {color: ecv('--ec-tip-fg')}, borderColor: ecv('--ec-line')},
+    xAxis: {type: 'category', data: r.mins.map(function(x){ return x.t; }),
+            axisLabel: {color: ecv('--ec-text'), interval: 29},
+            axisLine: {lineStyle: {color: ecv('--ec-line')}}},
+    yAxis: {type: 'value', name: '亿', nameTextStyle: {color: ecv('--ec-text')},
+            axisLabel: {color: ecv('--ec-text')}, splitLine: {lineStyle: {color: ecv('--ec-split')}}},
+    series: [{
+      name: r.name, type: 'line', showSymbol: false, smooth: true,
+      data: r.mins.map(function(x){ return x.cum; }),
+      lineStyle: {width: 2, color: ecv('--accent')},
+      areaStyle: {opacity: 0.12, color: ecv('--accent')}
+    }]
+  });
+  c.resize();
+}
+
 
 /* =========================================================================
    策略体检（IC / ICIR）

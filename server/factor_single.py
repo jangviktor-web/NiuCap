@@ -66,18 +66,36 @@ def _level_for(key: str, pct: Optional[float]) -> str:
     return _LEVEL_OVERRIDE.get(key, {}).get(lv, lv)
 
 
+def _fetch_and_store_bars(code: str, days: int = HIST_DAYS) -> int:
+    """按需在线拉日线落库（ETF 等未进同步队列的标的自愈）。返回写入条数。"""
+    try:
+        import datasource as ds
+        bars = ds.kline_tencent(code, "1d", days) or ds.kline_sina(code, days)
+        if not bars:
+            return 0
+        import store
+        return store.upsert_bars(code, bars)
+    except Exception:
+        return 0
+
+
 def _load_mats(code: str, days: int = HIST_DAYS) -> Dict[str, Any]:
     """读单只股票日线，构造成 factor_lab 认的 (T, 1) 矩阵。
 
-    用 store.bars_daily（升序、含 OHLCV+amount），不经 datasource 联网——
-    个股页只需要库内已有日线，不该为了画个画像去拉分钟线。
+    优先库内（store.get_bars，升序、含 OHLCV+amount）；库内没有（典型是
+    ETF——日线同步队列只覆盖股票）就按需在线拉一次日线落库再读，自愈，
+    之后命中缓存不再拉。在线也拉不到才报错。
     """
     import store
 
     store.initialize()
     rows = store.get_bars(code, limit=days)
     if not rows:
-        raise ValueError(f"库内无 {code} 的日线数据")
+        n = _fetch_and_store_bars(code)
+        if n:
+            rows = store.get_bars(code, limit=days)
+    if not rows:
+        raise ValueError(f"库内无 {code} 的日线数据（在线拉取也未命中，可能已退市或代码有误）")
 
     dates = [str(r["date"]) for r in rows]
     fields = ("open", "close", "high", "low", "volume", "amount")

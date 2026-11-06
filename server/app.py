@@ -191,7 +191,44 @@ def _warm_history():
 
 @app.on_event("startup")
 def startup():
-    # 初始化本地库（幂等建表）；失败不应阻断行情功能
+    # 复盘预热 + 每日固化守卫（后台线程）：预热梯队缓存（首跑 ~40s）；
+    # 之后每小时查一次「已过 15:05 且今日未固化」→ 收盘自动出报告并缓存，
+    # 不依赖有人访问页面。capture 按日幂等，重复调用无害。
+    def _warm_review():
+        time.sleep(20)                      # 让行情池先起来
+        try:
+            import review as _review
+            _review.build()
+            print("[review] 复盘预热完成")
+            while True:
+                rec = _review.capture()
+                if rec:
+                    print(f"[review] 当日复盘已固化（含AI={bool(rec.get('ai'))}）")
+                time.sleep(3600)
+        except Exception as e:
+            print(f"[review] 预热/固化失败（不影响功能，用户访问时现算）：{e}")
+
+    def _etf_flow_loop():
+        """ETF 资金每日采集守卫：每小时查一次「已过 15:15 且今日未采」→ 采一次。
+
+        为什么要定时而不是页面实时拉：东财 push2 在开盘/高峰时段整体限流，
+        实时打源会让页面空榜、还可能被拉黑。一天一次（收盘后）足够，
+        顺便把 ETF 份额序列攒起来，第二期算申赎净流入要用。
+        """
+        time.sleep(30)
+        while True:
+            try:
+                import etf_flow as _ef
+                rec = _ef.collect()
+                if rec:
+                    print(f"[etf_flow] 已采集 {rec['date']}（{len(rec['rows'])} 只，"
+                          f"份额 {rec['shares_n']} 只）")
+            except Exception as e:
+                print(f"[etf_flow] 采集失败（下一轮再试）：{e}")
+            time.sleep(3600)
+
+    threading.Thread(target=_warm_review, daemon=True).start()
+    threading.Thread(target=_etf_flow_loop, daemon=True).start()
     try:
         # 注入「代码 → 中文简称」解析器，供加自选时补全名称
         store.set_name_resolver(_resolve_name)
@@ -1773,6 +1810,44 @@ def api_grid_plan_fire(request: Request, gid: int, payload: Dict[str, Any] = Bod
             "level": idx, "result": r}
 
 
+@app.get("/api/etf_flow/board")
+def api_etf_flow_board():
+    """ETF 资金观测（第一期）：20 大 ETF 当日分钟累计成交额排名 + 每只分钟曲线。
+
+    成交口径，不是申赎口径 —— 申赎净流入需要日度份额历史（第二期攒数据）。
+    """
+    import etf_flow
+    return etf_flow.board()
+
+
+@app.get("/api/etf_flow/top")
+def api_etf_flow_top(n: int = Query(20, ge=1, le=100)):
+    """ETF 当日主力净流入榜（东财 f62，成交口径，非申赎口径）。"""
+    import etf_flow
+    return etf_flow.flow_top(n)
+
+
+@app.get("/api/etf_flow/status")
+def api_etf_flow_status(history: int = Query(20, ge=0, le=60)):
+    """ETF 资金采集状态：最后采集时间、已积累天数、是否到点待采。"""
+    import etf_flow
+    st = etf_flow.collect_status()
+    if history:
+        st["history"] = etf_flow.daily_history(history)
+    return st
+
+
+@app.post("/api/etf_flow/collect")
+def api_etf_flow_collect(force: bool = Query(False)):
+    """手动触发一次采集（默认受 15:15 时间窗约束；force=true 无视时间窗）。"""
+    import etf_flow
+    rec = etf_flow.collect(force=force)
+    if not rec:
+        raise HTTPException(409, f"未到采集时间（{etf_flow.COLLECT_AFTER} 之后才采）或数据不可用")
+    return {"ok": True, "date": rec["date"], "at": rec["at_str"],
+            "rows": len(rec["rows"]), "shares_n": rec["shares_n"]}
+
+
 @app.get("/api/etf/list")
 def api_etf_list(
     kw: str = Query("", description="名称或代码关键词，如 沪深300 / 芯片"),
@@ -3123,6 +3198,48 @@ def api_market_overview():
 def api_crowding():
     """行业拥挤度：成交占比/换手/动量当日读数 + 自建历史分位（攒够 30 天才给）。"""
     return crowd.build()
+
+
+@app.get("/api/review")
+def api_review():
+    """复盘助手：收盘后读当日固化缓存（不重复现算）；盘中实时。"""
+    import review
+    rec = review.daily_record()
+    if rec and rec.get("data") and review._frozen():
+        return dict(rec["data"], from_cache=True, cache_date=rec["date"])
+    d = review.build()
+    if d.get("ok") and review._after_close():
+        review.capture(d)               # 收盘后首次访问即固化当日
+    return d
+
+
+@app.get("/api/review/analyze")
+def api_review_analyze():
+    """AI 复盘解读：当日已固化直接回缓存；收盘后新算的写回当日记录。"""
+    import review
+    rec = review.daily_record()
+    if rec and rec.get("ai"):
+        return dict(rec["ai"], cached=True)
+    d = review.build()
+    if not d.get("ok"):
+        return {"ok": False, "reason": "复盘数据不可用，无法生成解读"}
+    r = review.analyze(d)
+    if r.get("ok") and review._after_close():
+        review.capture(d, ai=r)         # 固化到当日记录，明天之前不再重算
+    return r
+
+
+@app.get("/api/review/history")
+def api_review_history(n: int = Query(10, ge=1, le=60), date: str = Query(None)):
+    """历史复盘存档：给 date 回某天完整记录（数据+AI），否则回最近 n 天摘要（倒序）。"""
+    import review
+    if date:
+        rec = review.daily_record(date)
+        if not rec:
+            raise HTTPException(404, f"{date} 没有固化存档（存档每天收盘后自动生成）")
+        return {"ok": True, "date": rec.get("date"), "at": rec.get("at"),
+                "data": rec.get("data"), "ai": rec.get("ai")}
+    return {"items": review.daily_history(n)}
 
 
 @app.get("/api/margin")

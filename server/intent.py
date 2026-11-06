@@ -272,7 +272,7 @@ def parse_screener_conditions(text: str) -> Dict[str, Any]:
         return {"conditions": [], "unsupported": unsupported, "error": None}
 
     # 按位置排序，每个字段取 [自己, 下一个字段) 为窗口，避免跨字段串味
-    mentions.sort(key=lambda x: x[0] if False else x[1])
+    mentions.sort(key=lambda x: x[1])
     conditions: List[Dict[str, Any]] = []
     for idx, (field, pos) in enumerate(mentions):
         nxt = mentions[idx + 1][1] if idx + 1 < len(mentions) else len(low)
