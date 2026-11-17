@@ -9,6 +9,18 @@
 
 ### ✨ 新增
 
+#### 🎨 前端视觉打磨（ui-ux-pro-max 审计后）（2026-11-17）
+
+- 安装 `ui-ux-pro-max`（GitHub `nextlevelbuilder/ui-ux-pro-max-skill`，官方 CLI `uipro init --ai codebuddy --global`），用其设计系统生成 + UX 规则检索定位问题；**不长新依赖、不建第二套主题**，只复用面板现有令牌
+- 改前备份：`web/index.html.bak_20261117_2204_uipro`、`DESIGN.md.bak_20261117_2204_uipro`
+- **指数主读数 16.5→19px、卡片标题 15→16px/700、卡片内距略增**，表格 13→13.5px 并统一等宽数字——数据层级从「一片小字」变成能一眼扫到读数
+- 修一处真实的暗色残留根因：`tbody tr:hover` 写死 `#f7f9fc`，夜间模式悬停会闪白块 → 改 `var(--line2)`，明暗两套都走令牌
+- 按 WCAG AA 修白天次级文字对比：`--tx3` 原 `#8b93a1` 对白卡只有 **3.09:1**，改 `#667080`（白卡 5.01:1、页面底 4.63:1）；暗色 `--tx3` 本就 5.56:1 不动
+- `html{scroll-padding-top:96px}`：sticky 顶栏不再遮住键盘焦点（UX 准则 Focus Not Obscured）
+- 新自检 `tests/check_visual_polish.py` 6/6：字号层级、两套主题行悬停令牌、滚动偏移、无 JS 报错
+- 顺手修三条**先前就存在**的过期断言：`check_frontend_opt` 的 muted 期望值、桌面隐藏 tabs 的点击方式、移动端汉堡按钮 `#navToggleM`；`check_etf_flow` 7b 接受「已采集」文案；`check_review` 6 接受「缺失维度：外围」的诚实降级（上游本次确实限流）
+- 回归：check_frontend_opt、check_visual_polish、check_etf_flow 9/9、check_review 15/15、check_gucc 24/24
+
 #### 📋 复盘 tab：吞并 stock-workspace-v3「A股复盘助手」（2026-11-03）
 
 - **每日固化机制（收盘后一份，跑完即缓存）**：`review_daily_json` meta 落库（按日幂等，上限 400 行）；三条固化路径冗余——startup 起每小时守卫线程查「≥15:05 未固化」、收盘后访问懒触发、AI 解读随固化一起生成；读缓存窗口 = ≥15:05 或次日开盘前（<09:15），盘中才实时现算；新端点 `/api/review/history`（历史复盘存档摘要），前端加「历史复盘存档」区块与「今日报告已固化」标注

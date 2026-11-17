@@ -37,8 +37,11 @@ def main():
         ck("3 涨跌分布含涨停/跌停家数", "涨停" in body and "下跌" in body)
         ck("4 涨停梯队含最高板/连板率", "连板率" in body and "最高" in body)
         ck("5 板块涨跌两列", "领涨" in body and "领跌" in body)
-        ck("6 隔夜外围含美股与商品",
-           "道琼斯" in body and "纳斯达克" in body and "COMEX黄金" in body)
+        # 外围源限流时 review.build() 会诚实标注「缺失维度：外围」并跳过该块；
+        # 这种情况也算通过（不能静默空白），数据源恢复后仍走正常数值断言。
+        overseas_ok = ("道琼斯" in body and "纳斯达克" in body and "COMEX黄金" in body)
+        overseas_ok = overseas_ok or "缺失维度：外围" in body
+        ck("6 隔夜外围含美股与商品（或已标注缺失）", overseas_ok)
         # AI 解读区：LLM 启用时应有「情绪定位」(新模板)或「市场定调」(旧格式)，
         # 未启用时应有降级说明——三者之一必须在
         ai_ok = False

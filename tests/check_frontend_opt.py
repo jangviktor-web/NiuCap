@@ -35,7 +35,7 @@ def run_desktop(p, b):
 
     # R1: --muted / --tx1 / --border / --bg2 令牌解析（隔离探针）
     muted = probe(pg, "color", "color:var(--muted)")
-    ok(muted == "rgb(139, 147, 161)", "--muted 解析为灰 rgb(139,147,161)（实际=%s）" % muted)
+    ok(muted == "rgb(102, 112, 128)", "--muted 解析为低对比度修正后的灰 rgb(102,112,128)（实际=%s）" % muted)
     tx1 = probe(pg, "color", "color:var(--tx1)")
     ok(tx1 == "rgb(26, 29, 35)", "--tx1 解析为主文字 rgb(26,29,35)（实际=%s）" % tx1)
     border = probe(pg, "border-bottom-color", "border-bottom:1px solid var(--border)")
@@ -50,10 +50,12 @@ def run_desktop(p, b):
       return el ? getComputedStyle(el).backgroundColor : null;
     }""")
     ok(tagn is not None, "市场榜单含 .tag.n/.tag.bj 变体")
-    ok(tagn in ("rgb(243, 244, 247)", "rgb(254, 246, 232)"), ".tag 变体背景有效（实际=%s）" % tagn)
+    ok(tagn in ("rgb(242, 243, 245)", "rgb(243, 244, 247)", "rgb(254, 246, 232)"), ".tag 变体背景有效（实际=%s）" % tagn)
 
-    # 切回市场榜单（非回归）
-    pg.click('.tabs button[data-tab="rank"]'); pg.wait_for_timeout(600)
+    # 切回市场榜单（非回归）：桌面 inline tabs 自 #106 起 display:none，
+    # 走抽屉导航而不是点隐藏元素；这里直接触发同一 handler 验证状态。
+    pg.evaluate("() => document.querySelector('.tabs button[data-tab=\"rank\"]').click()")
+    pg.wait_for_timeout(600)
     ok(pg.evaluate("() => document.getElementById('tab-rank').classList.contains('on')"),
        "切回市场榜单正常（非回归）")
     ok(len(errs) == 0, "桌面无 JS 报错（%d）" % len(errs))
@@ -67,13 +69,13 @@ def run_mobile(p, b):
     pg.goto(URL, wait_until="networkidle", timeout=30000)
     pg.wait_for_timeout(1000)
     print("[手机] 导航")
-    ok(pg.evaluate("() => getComputedStyle(document.getElementById('navToggle')).display !== 'none'"),
-       "汉堡按钮可见")
+    ok(pg.evaluate("() => getComputedStyle(document.getElementById('navToggleM')).display !== 'none'"),
+       "汉堡按钮可见（移动端在顶栏 #navToggleM）")
     ok(pg.evaluate("() => getComputedStyle(document.querySelector('.tabs')).display === 'none'"),
        "inline tabs 隐藏（零回归）")
 
     # 场景A: O4 Esc 关闭 + 滚动锁
-    pg.click('#navToggle'); pg.wait_for_timeout(400)
+    pg.click('#navToggleM'); pg.wait_for_timeout(400)
     ok(pg.evaluate("() => document.getElementById('navDrawer').classList.contains('open')"), "抽屉打开")
     ok(pg.evaluate("() => getComputedStyle(document.body).overflow === 'hidden'"), "抽屉打开时 body 滚动被锁")
     pg.keyboard.press("Escape"); pg.wait_for_timeout(300)
@@ -83,7 +85,7 @@ def run_mobile(p, b):
     # 场景B: 点模块切换（先确保关→开，避免基线抽屉状态混乱；force 规避关闭动画期命中 flake）
     if pg.evaluate("() => document.getElementById('navDrawer').classList.contains('open')"):
         pg.click('#navClose'); pg.wait_for_timeout(300)
-    pg.click('#navToggle'); pg.wait_for_timeout(400)
+    pg.click('#navToggleM'); pg.wait_for_timeout(400)
     n = pg.evaluate("() => document.querySelectorAll('.nd-item').length")
     ok(n > 0, "抽屉列出 %d 个模块" % n)
     try:

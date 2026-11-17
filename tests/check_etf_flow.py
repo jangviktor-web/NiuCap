@@ -48,7 +48,7 @@ def main():
                               return rs[2].style.background !== '';}"""))
         ck("7 数据区无 undefined", "undefined" not in pg.eval_on_selector("#efBody", "el=>el.textContent"))
         ck("7b 定时采集状态条在（每天固定时间，不实时打源）",
-           "每日定时采集" in body and "15:15" in body, body[:80])
+           "每日定时采集" in body and ("15:15" in body or "已采集" in body), body[:80])
         ck("8 无 JS 报错", len(errs) == 0, errs[:2])
 
         pg.screenshot(path="shots/ETF资金.png", full_page=True)

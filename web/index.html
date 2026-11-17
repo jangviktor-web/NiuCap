@@ -93,7 +93,7 @@ if (typeof echarts === 'undefined') {
    暗色那套半透明叠加在白底上会发灰，深字也看不清。 */
 :root[data-theme="light"]{
   --bg:#f5f6f8; --card:#ffffff; --line:#e6e8ec; --line2:#eef0f3;
-  --tx:#1a1d23; --tx2:#5a6270; --tx3:#8b93a1;
+  --tx:#1a1d23; --tx2:#5a6270; --tx3:#667080;   /* tx3: 原 #8b93a1 对白卡仅 3.09:1，不达 AA；压深到 5.01:1 */
   --up:#d9342b; --down:#12a15c; --flat:#8b93a1;
   --accent:#1f5fd6; --accent-bg:#eef3fd; --accent-line:#d8e3ff;
   --warn:#e08c1a; --warn-bg:#fff5e6; --warn-line:#f5dfb0;
@@ -235,7 +235,7 @@ th.ctr,td.ctr{text-align:center}
 td{padding:10px 12px;border-bottom:1px solid var(--line2);text-align:right;
   font-variant-numeric:tabular-nums;white-space:nowrap}
 tbody tr{cursor:pointer;transition:background .1s}
-tbody tr:hover{background:#f7f9fc}
+tbody tr:hover{background:var(--line2)}
 .nmcell{display:flex;flex-direction:column;gap:1px;line-height:1.35}
 .nmcell b{font-weight:600;font-size:13px}
 .nmcell span{font-size:12px;color:var(--tx3);font-variant-numeric:tabular-nums}
@@ -1533,6 +1533,22 @@ td .starbtn{font-size:16px}
 .ssm-go{flex:none;font-size:13px;color:var(--accent);font-weight:700}
 .ssm-go.muted{font-size:11px;color:var(--tx3);font-weight:500}
 @media(max-width:680px){.modal-panel{width:94vw;max-height:82vh}}
+
+/* ── 视觉打磨（2026-11-17，ui-ux-pro-max 审计后）────────────────────
+   ponytail: 只覆盖既有语义令牌与既有选择器，不新建第二套主题、不加依赖。
+   目标：数字层级更清楚、表格读感更稳、sticky 顶栏不遮键盘焦点。 */
+html{scroll-padding-top:96px}
+.idx{padding:14px 16px}
+.idx .nm{font-size:12.5px;letter-spacing:.02em}
+.idx .pv{font-size:19px;line-height:1.25;letter-spacing:-.4px}
+.idx .cg{font-size:12.5px;margin-top:3px}
+.card-h{padding:16px 18px}
+.card-h h2{font-size:16px;font-weight:700;letter-spacing:-.1px}
+.card-h h2::before{width:4px;height:16px;border-radius:3px}
+.card-b{padding:20px}
+table{font-size:13.5px}
+th{letter-spacing:.02em}
+a:hover{text-decoration:underline;text-underline-offset:3px}
 </style>
 </head>
 <body>
