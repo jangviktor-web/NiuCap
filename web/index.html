@@ -1589,6 +1589,7 @@ a:hover{text-decoration:underline;text-underline-offset:3px}
     <button data-tab="backtest" data-group="analysis">🧪 策略回测</button>
     <button data-tab="etf" data-group="pick">🏦 ETF筛选</button>
     <button data-tab="etfflow" data-group="pick">💧 ETF资金</button>
+    <button data-tab="natteam" data-group="watch">🏦 国家队追踪</button>
     <button data-tab="screen" data-group="pick">🎯 条件选股</button>
     <button data-tab="history" data-group="pick">📜 历史选股</button>
     <button data-tab="stock" data-group="analysis">📈 个股分析</button>
@@ -2405,14 +2406,36 @@ a:hover{text-decoration:underline;text-underline-offset:3px}
       </div>
       <div class="card-b">
         <div class="bbnote" style="margin-bottom:10px">
-          口径：<b>成交额（分钟累加）</b>，不是申赎净流入。申赎口径 = 份额变化 × 净值，需要日度份额历史，
-          面板正在每日采集，攒够 20 个交易日后开放「放量日 / 净申购热力图」。
+          口径：<b>成交额（分钟累加）</b>，不是申赎净流入。申赎口径（份额变化 × 净值）已在
+          <a href="#" onclick="switchTab('natteam');return false;">🏦 国家队追踪</a> 页开放，两个口径不可混用。
         </div>
         <div style="display:flex;gap:10px;align-items:center;margin-bottom:10px;flex-wrap:wrap">
           <button class="btn pri" id="efRun">🔄 刷新</button>
           <span style="font-size:12px;color:var(--tx3)">20 大宽基/行业 ETF · 60 秒缓存 · 首次约 8 秒</span>
         </div>
         <div id="efBody"><div class="load"><span class="spin"></span>加载分钟数据…</div></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ================= 国家队追踪 ================= -->
+  <div class="tab" id="tab-natteam">
+    <div class="card">
+      <div class="card-h">
+        <h2>🏦 国家队 ETF 申赎追踪</h2>
+        <div class="meta" id="ntMeta">—</div>
+      </div>
+      <div class="card-b">
+        <div class="bbnote" style="margin-bottom:12px">
+          口径：<b>净买入/净卖出 =（当日份额 − 前一日份额）× 当日单位净值</b>，份额增=净申购、减=净赎回。
+          篮子为汇金系相关宽基 ETF（<span id="ntCount">—</span> 只，含 23 只基础持仓 + 救市新增），
+          <b>篮子 ≠ 汇金实际持仓</b>，全市场申赎无法反推汇金自身买卖；日频估算，非盘中实时流量，不构成投资建议。
+        </div>
+        <div style="display:flex;gap:10px;align-items:center;margin-bottom:12px;flex-wrap:wrap">
+          <button class="btn pri" id="ntRun">🔄 刷新数据</button>
+          <span style="font-size:12px;color:var(--tx3)" id="ntStatus"></span>
+        </div>
+        <div id="ntBody"><div class="load"><span class="spin"></span>加载国家队申赎数据…</div></div>
       </div>
     </div>
   </div>
@@ -3457,6 +3480,7 @@ function switchTab(want){
   if(want === 'review' && !rvState.loaded && !rvState.busy) loadReview();
   if(want === 'rvhist' && !rvState.histLoaded) loadReviewHist();
   if(want === 'etfflow' && !efState.loaded && !efState.busy) loadEtfFlow();
+  if(want === 'natteam' && !ntState.loaded && !ntState.busy) loadNationalTeam();
   // 懒加载：首次进入「题材雷达」时拉取（#100）
   if(want === 'theme' && !thState.loaded) loadTheme();
   // 懒加载：首次进入「后台管理」时拉取
@@ -5198,6 +5222,10 @@ function redrawChartsForTheme(){
         renderBacktest(cc[k], k.slice(3));
       }
     });
+    // 4b) 国家队 ETF 申赎追踪：三张图都用 ecv() 现读令牌色，必须重画才能换色
+    var ntTab = document.getElementById('tab-natteam');
+    if(typeof ntState !== 'undefined' && ntState.data && ntState.data.ok &&
+       ntTab && ntTab.classList.contains('on')) _ntDrawCharts(ntState.data);
     // 5) 其余 echarts（因子页等）：只 resize 触发重算，数据本身不依赖主题
     Object.keys(state.charts).forEach(function(id){
       var c = state.charts[id];
@@ -10744,6 +10772,242 @@ function drawEtfMin(r){
 
    注意图例颜色遵循 A 股习惯：正向=偏红（涨），反向=偏绿（跌）。
    ========================================================================= */
+
+/* =========================================================================
+   国家队 ETF 申赎追踪：份额口径净买卖（份额变化×净值），与 ETF 资金页的
+   成交口径严格分开。数据来自官方份额缓存 + akshare 增量，日频。
+   图表遵循 A 股红涨绿跌；切走再切回 dispose 重画，避免零尺寸容器。
+   ========================================================================= */
+var ntState = {loaded:false, busy:false, klineCat:0, range:120, data:null, charts:{}};
+var _ntRun = document.getElementById('ntRun');
+if(_ntRun) _ntRun.onclick = function(){ loadNationalTeam(true); };
+
+function _ntNum(v, sign){
+  if(v == null) return '—';
+  var n = Number(v);
+  return (sign && n > 0 ? '+' : '') + n.toFixed(2);
+}
+function _ntCls(v){ return v > 0 ? 'up' : (v < 0 ? 'down' : ''); }
+
+function loadNationalTeam(force){
+  var el = $('ntBody');
+  if(!el || ntState.busy) return;
+  ntState.busy = true;
+  el.innerHTML = '<div class="load"><span class="spin"></span>加载国家队申赎数据…（首次约 10 秒）</div>';
+  api('/api/national_team/board' + (force ? '?force=true' : ''))
+    .then(function(d){
+      ntState.busy = false; ntState.loaded = true; ntState.data = d;
+      if(!d.ok){ el.innerHTML = '<div class="bbnote">加载失败：' + esc(d.error || '未知错误') + '</div>'; return; }
+      renderNationalTeam(d);
+      api('/api/national_team/status').then(function(st){
+        var m = $('ntMeta'), s = $('ntStatus');
+        if(m) m.textContent = '数据日 ' + esc(d.asof) + ' · 更新 ' + esc(d.updated);
+        if(s) s.innerHTML = '份额 ' + (st.days || 0) + ' 个交易日（至 ' + esc(st.last_date || '') +
+          '） · 净值 ' + (st.nav_days || 0) + ' 只 · <b>自动</b>：' + esc(st.schedule || '') +
+          ' · <b>手动</b>：点「刷新数据」立即补 · ' + esc(st.publish_lag || '');
+      }).catch(function(){});
+    })
+    .catch(function(e){ ntState.busy = false; el.innerHTML = '<div class="bbnote">加载失败：' + esc(String(e)) + '</div>'; });
+}
+
+function renderNationalTeam(d){
+  var el = $('ntBody'); if(!el) return;
+  var h = '';
+  if($('ntCount')) $('ntCount').textContent = d.count;
+
+  // 1) 六项 KPI
+  var kp = d.kpis || {};
+  var kpis = [
+    ['最新交易日 ' + (d.bars && d.bars.length ? d.bars[d.bars.length-1].d.slice(5) : ''), kp.today],
+    ['近一周（5日）', kp.week],
+    ['近一月（21日）', kp.month],
+    ['近半年（120日）', kp.halfyear],
+    ['近一年（242日）', kp.year],
+    ['今年以来', kp.ytd]
+  ];
+  h += '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-bottom:16px">';
+  kpis.forEach(function(x){
+    var v = x[1];
+    h += '<div style="background:var(--bg2);border:1px solid var(--line);border-radius:10px;padding:12px 14px">' +
+      '<div style="font-size:12px;color:var(--tx3)">' + esc(x[0]) + '</div>' +
+      '<div style="font-size:20px;font-weight:700;font-variant-numeric:tabular-nums;margin-top:3px" class="' + _ntCls(v) + '">' +
+      _ntNum(v, true) + '</div>' +
+      '<div style="font-size:11px;color:var(--tx3);margin-top:1px">' + (v >= 0 ? '净买入' : '净卖出') + ' 亿元</div></div>';
+  });
+  h += '</div>';
+
+  // 2) 柱状 + 累计持仓折线
+  h += '<div class="bbh2">每日净买卖合计<span class="sub">近21交易日 · 红=净买入 绿=净卖出 · 亿元</span></div>';
+  h += '<div id="ntBars" style="height:230px"></div>';
+  h += '<div class="bbh2">累计持仓市值<span class="sub">份额×净值 · 亿元 · 悬停查看当日</span></div>';
+  h += '<div id="ntMv" style="height:200px"></div>';
+
+  // 3) K线 × 净买入联动
+  h += '<div class="bbh2">指数K线 × 净买入联动<span class="sub">上K线 下当日净买卖 · 可切指数与范围</span></div>';
+  h += '<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:8px">' +
+    '<select id="ntKlineCat" style="font-size:12px;padding:4px 8px;border:1px solid var(--line);border-radius:6px;background:var(--bg2);color:var(--tx)"></select>' +
+    '<span style="font-size:12px;color:var(--tx3)">范围</span>';
+  [[60,'60日'],[120,'120日'],[250,'250日']].forEach(function(r){
+    h += '<button class="btn' + (r[0] === ntState.range ? ' pri' : '') + '" data-ntrange="' + r[0] +
+      '" style="font-size:12px;padding:4px 10px">' + r[1] + '</button>';
+  });
+  h += '</div><div id="ntKline" style="height:440px"></div>';
+
+  // 4) 分类归集
+  h += '<div class="bbh2">同类指数归集<span class="sub">跟踪同一指数的 ETF 加总 · 近一月降序 · 亿元</span></div>';
+  h += '<div class="tblw" style="overflow:auto"><table class="bttbl"><thead><tr>' +
+    '<th style="text-align:left">指数类别</th><th>只数</th><th>今日</th><th>近一周</th><th>近一月</th><th>最新份额(亿)</th></tr></thead><tbody>';
+  (d.cats || []).forEach(function(c){
+    h += '<tr><td style="text-align:left"><b>' + esc(c.cat) + '</b></td><td>' + c.n + '</td>' +
+      '<td class="' + _ntCls(c.today) + '">' + _ntNum(c.today, true) + '</td>' +
+      '<td class="' + _ntCls(c.week) + '">' + _ntNum(c.week, true) + '</td>' +
+      '<td class="' + _ntCls(c.month) + '">' + _ntNum(c.month, true) + '</td>' +
+      '<td>' + Number(c.share || 0).toFixed(1) + '</td></tr>';
+  });
+  h += '</tbody></table></div>';
+
+  // 5) 分类每日矩阵（金额/倍量）
+  h += '<div class="bbh2">分类每日净买卖<span class="sub">近' + (d.hot_dates || []).length +
+    '日 · 上=亿元 下=倍量 · 倍量=净买入÷(基期市值×0.1%)</span></div>';
+  h += '<div class="tblw" style="overflow:auto"><table class="bttbl"><thead><tr><th style="text-align:left">类别</th>';
+  (d.hot_dates || []).forEach(function(x){ h += '<th>' + esc(x.slice(5)) + '</th>'; });
+  h += '</tr></thead><tbody>';
+  (d.cat_matrix || []).forEach(function(row){
+    h += '<tr><td style="text-align:left"><b>' + esc(row.cat) + '</b></td>';
+    row.cells.forEach(function(c){
+      var m = c.m == null ? '' : '<div style="font-size:10px;opacity:.7" class="' + _ntCls(c.m) + '">' + _ntNum(c.m, true) + '倍</div>';
+      h += '<td class="' + _ntCls(c.v) + '">' + _ntNum(c.v, true) + m + '</td>';
+    });
+    h += '</tr>';
+  });
+  h += '</tbody></table></div>';
+
+  // 6) 分品种汇总 + 明细矩阵
+  h += '<div class="bbh2">分品种净买卖<span class="sub">近一周/近一月 · ' +
+    '<span style="color:var(--tx3)">基础=汇金2025年报持仓，新增=2026救市口径</span></span></div>';
+  h += '<div class="tblw" style="overflow:auto"><table class="bttbl"><thead><tr>' +
+    '<th style="text-align:left">品种</th><th>口径</th><th>今日</th><th>近一周</th><th>近一月</th><th>最新份额(亿)</th></tr></thead><tbody>';
+  (d.etfs || []).forEach(function(e){
+    var btag = e.base === '汇金基础'
+      ? '<span style="font-size:10px;color:var(--accent);border:1px solid var(--line);border-radius:3px;padding:0 4px">基础</span>'
+      : '<span style="font-size:10px;color:var(--tx3);border:1px solid var(--line);border-radius:3px;padding:0 4px">新增</span>';
+    h += '<tr><td style="text-align:left">' + esc(e.n) + '</td><td>' + btag + '</td>' +
+      '<td class="' + _ntCls(e.today) + '">' + _ntNum(e.today, true) + '</td>' +
+      '<td class="' + _ntCls(e.week) + '">' + _ntNum(e.week, true) + '</td>' +
+      '<td class="' + _ntCls(e.month) + '">' + _ntNum(e.month, true) + '</td>' +
+      '<td>' + Number(e.last_share || 0).toFixed(1) + '</td></tr>';
+  });
+  h += '</tbody></table></div>';
+
+  h += '<div class="bbh2">逐日净买卖明细<span class="sub">近' + (d.hot_dates || []).length +
+    '日 · 上=亿元 下=倍量份额</span></div>';
+  h += '<div class="tblw" style="overflow:auto"><table class="bttbl"><thead><tr><th style="text-align:left">品种</th>';
+  (d.hot_dates || []).forEach(function(x){ h += '<th>' + esc(x.slice(5)) + '</th>'; });
+  h += '</tr></thead><tbody>';
+  (d.matrix || []).forEach(function(row){
+    h += '<tr><td style="text-align:left">' + esc(row.n) + '</td>';
+    row.cells.forEach(function(c){
+      var m = c.m == null ? '' : '<div style="font-size:10px;opacity:.7" class="' + _ntCls(c.m) + '">' + _ntNum(c.m, true) + '倍</div>';
+      h += '<td class="' + _ntCls(c.v) + '">' + _ntNum(c.v, true) + m + '</td>';
+    });
+    h += '</tr>';
+  });
+  h += '</tbody></table></div>';
+
+  el.innerHTML = h;
+  _ntDrawCharts(d);
+  // 下拉与范围按钮
+  var sel = $('ntKlineCat');
+  if(sel){
+    (d.kline_names || []).forEach(function(n, i){
+      var o = document.createElement('option'); o.value = i; o.textContent = n;
+      if(i === ntState.klineCat) o.selected = true;
+      sel.appendChild(o);
+    });
+    sel.onchange = function(){ ntState.klineCat = parseInt(this.value, 10) || 0; _ntDrawKline(ntState.data); };
+  }
+  document.querySelectorAll('[data-ntrange]').forEach(function(b){
+    b.onclick = function(){
+      ntState.range = parseInt(this.getAttribute('data-ntrange'), 10);
+      document.querySelectorAll('[data-ntrange]').forEach(function(x){ x.classList.remove('pri'); });
+      this.classList.add('pri');
+      _ntDrawKline(ntState.data);
+    };
+  });
+}
+
+function _ntChart(id){
+  var dom = $(id); if(!dom) return null;
+  if(ntState.charts[id]){ try{ ntState.charts[id].dispose(); }catch(e){} }
+  var c = echarts.init(dom); ntState.charts[id] = c; return c;
+}
+function _ntAxis(){ return {axisLine:{lineStyle:{color:ecv('--line')}},axisLabel:{color:ecv('--tx3'),fontSize:10},splitLine:{lineStyle:{color:ecv('--line2')}}}; }
+
+function _ntDrawCharts(d){
+  // 柱状：近21日净买卖
+  var c1 = _ntChart('ntBars');
+  if(c1 && d.bars){
+    var bx = d.bars.map(function(x){ return x.d.slice(5); });
+    c1.setOption({
+      grid:{left:48,right:16,top:16,bottom:28},
+      xAxis:Object.assign({type:'category',data:bx},_ntAxis()),
+      yAxis:Object.assign({type:'value',name:'亿元'},_ntAxis()),
+      tooltip:{trigger:'axis',backgroundColor:ecv('--card'),borderColor:ecv('--line'),textStyle:{color:ecv('--tx')}},
+      series:[{type:'bar',data:d.bars.map(function(x){
+        return {value:x.v, itemStyle:{color:x.v>=0 ? ecv('--up') : ecv('--down')}};
+      })}]
+    });
+  }
+  // 折线：累计持仓市值
+  var c2 = _ntChart('ntMv');
+  if(c2 && d.mv_total){
+    var ks = Object.keys(d.mv_total).sort();
+    c2.setOption({
+      grid:{left:48,right:16,top:16,bottom:28},
+      xAxis:Object.assign({type:'category',data:ks.map(function(x){return x.slice(5);})},_ntAxis()),
+      yAxis:Object.assign({type:'value',scale:true,name:'亿元'},_ntAxis()),
+      tooltip:{trigger:'axis',backgroundColor:ecv('--card'),borderColor:ecv('--line'),textStyle:{color:ecv('--tx')}},
+      series:[{type:'line',data:ks.map(function(k){return d.mv_total[k];}),showSymbol:false,
+        lineStyle:{color:ecv('--accent'),width:2},areaStyle:{color:ecv('--accent-bg')}}]
+    });
+  }
+  _ntDrawKline(d);
+}
+
+function _ntDrawKline(d){
+  if(!d || !d.ok) return;
+  var c = _ntChart('ntKline'); if(!c) return;
+  var name = (d.kline_names || [])[ntState.klineCat] || '中证全指';
+  var kAll = (d.kline || {})[name] || [];
+  var qAll = (d.qd || {})[name] || [];
+  var n = ntState.range;
+  var s = Math.max(0, kAll.length - n);
+  var dates = (d.dates || []).slice(s);
+  var k = kAll.slice(s), q = qAll.slice(s);
+  c.setOption({
+    axisPointer:{link:[{xAxisIndex:[0,1]}],lineStyle:{color:ecv('--tx3')}},
+    grid:[{left:52,right:20,top:16,height:250},{left:52,right:20,bottom:30,height:90}],
+    xAxis:[Object.assign({type:'category',data:dates,gridIndex:0},_ntAxis()),
+           Object.assign({type:'category',data:dates,gridIndex:1,axisLabel:{show:false}},_ntAxis())],
+    yAxis:[Object.assign({type:'value',scale:true,gridIndex:0},_ntAxis()),
+           Object.assign({type:'value',scale:true,gridIndex:1,name:'亿'},_ntAxis())],
+    tooltip:{trigger:'axis',axisPointer:{type:'cross'},backgroundColor:ecv('--card'),borderColor:ecv('--line'),textStyle:{color:ecv('--tx')},
+      formatter:function(ps){
+        if(!ps.length) return '';
+        var i = ps[0].dataIndex;
+        var kk = k[i], qq = q[i];
+        var s1 = kk ? (' 开'+kk.o+' 高'+kk.h+' 低'+kk.l+' 收'+kk.c) : '';
+        return '<b>'+(dates[i]||'')+'</b>'+s1+'　净买卖 <b style="color:'+(qq>=0?ecv('--up'):ecv('--down'))+'">'+_ntNum(qq,true)+' 亿</b>';
+      }},
+    series:[
+      {name:'指数K线',type:'candlestick',xAxisIndex:0,yAxisIndex:0,
+        data:k.map(function(x){ return x ? [x.o,x.c,x.l,x.h] : [null,null,null,null]; }),
+        itemStyle:{color:ecv('--up'),color0:ecv('--down'),borderColor:ecv('--up'),borderColor0:ecv('--down')}},
+      {name:'净买卖',type:'bar',xAxisIndex:1,yAxisIndex:1,
+        data:q.map(function(x){ return {value:x,itemStyle:{color:x>=0?ecv('--up'):ecv('--down')}}; })}
+    ]
+  }, true);
+}
 var evalState = { map: null, loading: false, jid: null, timer: null, fails: 0,
                   last: null, lastDays: null, lastFwd: null };
 

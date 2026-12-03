@@ -227,8 +227,28 @@ def startup():
                 print(f"[etf_flow] 采集失败（下一轮再试）：{e}")
             time.sleep(3600)
 
+    def _national_team_loop():
+        """国家队 ETF 申赎追踪守卫：每小时查一次，仅在发布窗口内动作。
+
+        官方份额是 T+1 次日发布（今日收盘份额明早才出），对齐参考项目节奏：
+        08:00~10:00 主抓 + 16:00/23:00 兜底。refresh 内部按「数据日」幂等，
+        同一交易日只真正拉一次；窗口外的小时检查直接跳过，不空跑打源。
+        """
+        time.sleep(45)
+        while True:
+            try:
+                import national_team as _nt
+                if _nt.in_window():
+                    rec = _nt.refresh()
+                    if rec:
+                        print(f"[national_team] 已刷新份额至 {rec['last_date']}（+{rec['shares_added']} 格）")
+            except Exception as e:
+                print(f"[national_team] 刷新失败（下一轮再试）：{e}")
+            time.sleep(3600)
+
     threading.Thread(target=_warm_review, daemon=True).start()
     threading.Thread(target=_etf_flow_loop, daemon=True).start()
+    threading.Thread(target=_national_team_loop, daemon=True).start()
     try:
         # 注入「代码 → 中文简称」解析器，供加自选时补全名称
         store.set_name_resolver(_resolve_name)
@@ -1846,6 +1866,30 @@ def api_etf_flow_collect(force: bool = Query(False)):
         raise HTTPException(409, f"未到采集时间（{etf_flow.COLLECT_AFTER} 之后才采）或数据不可用")
     return {"ok": True, "date": rec["date"], "at": rec["at_str"],
             "rows": len(rec["rows"]), "shares_n": rec["shares_n"]}
+
+
+@app.get("/api/national_team/board")
+def api_national_team_board(force: bool = Query(False)):
+    """国家队 ETF 申赎净买卖看板（份额口径）：KPI / 分类归集 / 每日明细 / K线联动。"""
+    import national_team
+    return national_team.board(force=force)
+
+
+@app.get("/api/national_team/status")
+def api_national_team_status():
+    """国家队数据状态：份额天数/最新日/净值覆盖/刷新时间/刷新计划。"""
+    import national_team
+    return national_team.status()
+
+
+@app.post("/api/national_team/refresh")
+def api_national_team_refresh(force: bool = Query(False)):
+    """手动触发份额+净值增量刷新（默认 30 分钟内不重复；force 无视节流）。"""
+    import national_team
+    rec = national_team.refresh(force=force)
+    if not rec:
+        raise HTTPException(409, "距上次刷新不足 30 分钟，请稍后再试或 force=true")
+    return {"ok": True, **rec}
 
 
 @app.get("/api/etf/list")

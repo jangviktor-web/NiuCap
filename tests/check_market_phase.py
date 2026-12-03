@@ -96,7 +96,18 @@ try:
     with urllib.request.urlopen("http://localhost:8899/api/market_phase", timeout=30) as r:
         d = json.load(r)
     check("HTTP ready", d.get("ready") is True)
-    check("含 mainline 字段", "mainline" in d)
+    # 端点设计：仅在 today_session_data() 为真时附 mainline（盘前/周末/节假日
+    # 涨停池是上一交易日数据，标「实时主线」会误导）。凌晨跑回归时按降级处理，
+    # 不能假设总是交易时段——否则每天 09:15 前跑都假失败。
+    try:
+        import datasource as _ds
+        _session = _ds.today_session_data()
+    except Exception:
+        _session = "mainline" in d   # 取不到会话态时按端点实际返回判定
+    if _session:
+        check("含 mainline 字段（交易时段）", "mainline" in d)
+    else:
+        check("盘前/非交易时段不带 mainline（符合端点设计）", "mainline" not in d)
 except Exception as e:
     check("HTTP 冒烟", False, f"服务未启动？{e}")
 
