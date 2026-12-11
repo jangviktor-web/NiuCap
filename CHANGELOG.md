@@ -9,6 +9,15 @@
 
 ### ✨ 新增
 
+#### 🪟 液态玻璃主题（第三套主题）（2026-12-07）
+
+- 安装 `bilalgursen/liquid-glass` skill（GitHub `git clone` 被沙箱 GnuTLS 截断，改用 `curl` 下载 tarball 手动装入 `~/.codebuddy/skills/liquid-glass/`）
+- 该 skill 本体是 **React/WebGL2 组件库**，无法直接套到原生 HTML 面板；只转化其**设计语言**：彩色光斑画布提供折射源 + `backdrop-filter: blur/saturate` 半透明表面 + `inset` 内边缘高光 + 玻璃读 CSS 变量适配主题。零新增前端依赖，不改任何交互
+- 主题从二元（白天/夜间）扩为**三态循环**：白天 → 夜间 → 液态玻璃 → 白天；`renderThemeBtn` 三态文案、`toggleTheme` 取模循环、首屏 `localStorage` 读值加白名单（脏值回退白天），保留 `redrawChartsForTheme()` 缓存重绘
+- 玻璃主题沿用红涨绿跌语义与整套图表令牌（`ecv()` 实色），牛熊温度带绿→黄→红语义不漂移；`prefers-reduced-motion` 下光斑漂移动画冻结
+- 改前备份：`web/index.html.bak_20261207_140815_glass`、`CHANGELOG.md.bak_20261207_141408_glass`
+- 验证：内联 JS `node --check` 通过；check_visual_polish 6/6、check_frontend_opt 全通过；浏览器实测三态循环正确、玻璃令牌生效、牛熊页 7 张 canvas 全绘制、个股页 6 张、JS 零错误；截图 `shots/视觉打磨-液态玻璃*.png`
+
 #### 🏦 国家队 ETF 申赎追踪（2026-12-04）
 
 - 参考 `github.com/wwww1998/national-team-etf-flow`，把「汇金系宽基 ETF 每日净买卖」做进面板独立 tab

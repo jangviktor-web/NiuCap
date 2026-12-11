@@ -6,7 +6,7 @@
 <title>牛来选股面板 · A股量化选股与择时分析</title>
 <script>
 /* 主题必须在样式表之前定好，否则暗色用户首屏会闪一下白底 */
-try{ document.documentElement.dataset.theme = localStorage.getItem('npTheme') || 'light'; }catch(e){}
+try{ var _t=localStorage.getItem('npTheme'); document.documentElement.dataset.theme = (_t==='dark'||_t==='glass') ? _t : 'light'; }catch(e){}
 </script>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23f6465d'/%3E%3Cpath d='M7 22l6-8 5 5 7-11' stroke='white' stroke-width='3' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
 <script src="/static/vendor/echarts.min.js"></script>
@@ -118,6 +118,83 @@ if (typeof echarts === 'undefined') {
   --rate-strong-up:#b91c1c; --rate-strong-down:#047857;
   --focus-wash:rgba(31,95,214,.09);
   --on-primary:#ffffff;         /* 浅：蓝底白字 */
+}
+/* ===== 液态玻璃主题（Liquid Glass）=====
+   视觉语言转化自 bilalgursen/liquid-glass skill。该 skill 本体是 React/WebGL2
+   组件库，无法直接套到原生 HTML；这里只搬迁它的设计原则，零新增依赖：
+   1) "Give clear glass something to bend" —— 画布铺彩色光斑，玻璃才有东西可折射；
+   2) 毛玻璃 = backdrop-filter blur+saturate + 半透明表面令牌；
+   3) 内边缘高光 = --shadow 里的 inset 0 1px 0，模拟玻璃边缘的折射亮线；
+   4) 玻璃读 CSS 变量适配主题 —— 涨跌/图表令牌全走令牌，红涨绿跌语义不变。 */
+:root[data-theme="glass"]{
+  --bg:rgba(236,241,250,.5); --card:rgba(255,255,255,.66); --bg2:rgba(255,255,255,.46);
+  --line:rgba(255,255,255,.8); --line2:rgba(148,163,184,.24);
+  --tx:#16203a; --tx2:#3a465e; --tx3:#64708a;
+  --up:#d9342b; --down:#0e9f66; --flat:#7c8698;
+  --accent:#4f5bd5; --accent-bg:rgba(79,91,213,.10); --accent-line:rgba(79,91,213,.28);
+  --warn:#c77c10; --warn-bg:rgba(224,140,26,.13); --warn-line:rgba(224,140,26,.38);
+  --primary-active:#3f4ab8;
+  --up-bg:rgba(217,52,43,.10); --up-line:rgba(217,52,43,.28); --up-bg-hi:rgba(217,52,43,.17); --up-on:#c62828;
+  --down-bg:rgba(14,159,102,.10); --down-line:rgba(14,159,102,.28); --down-bg-hi:rgba(14,159,102,.17); --down-on:#0b7a4d;
+  --warn-on:#8a5a08;
+  --neutral-bg:rgba(120,130,150,.12); --neutral-line:rgba(120,130,150,.28);
+  --shadow:0 6px 28px rgba(60,80,140,.10), inset 0 1px 0 rgba(255,255,255,.85);
+  --radius:14px;
+  --muted:var(--tx3); --tx1:var(--tx); --border:var(--line);
+  --glass-blur:18px;
+  --ec-tip-bg:rgba(255,255,255,.9); --ec-tip-fg:#16203a;
+  --ec-line:rgba(148,163,184,.42); --ec-split:rgba(148,163,184,.22); --ec-text:#64708a;
+  --ec-down-line:#0b7a4d; --ec-up-line:#c62828;
+  --ec-ma5:#b76b00; --ec-ma10:#1d4ed8; --ec-ma20:#7c3aed; --ec-ma60:#0b7a6f;
+  --ec-chan-up:#dc2626; --ec-chan-mid:#64748b; --ec-chan-down:#15803d;
+  --ec-stop:#c2410c;
+  --gauge-s0:#991b1b; --gauge-s1:#dc2626; --gauge-s2:#6b7280; --gauge-s3:#2563eb; --gauge-s4:#1e3a8a;
+  --rate-strong-up:#b91c1c; --rate-strong-down:#047857;
+  --focus-wash:rgba(79,91,213,.14); --on-primary:#fff;
+}
+/* 彩色光斑画布：玻璃的折射来源，固定不随滚动；缓慢漂移，reduced-motion 下冻结 */
+:root[data-theme="glass"] body{
+  background-color:#e6ecf7;
+  background-image:
+    radial-gradient(58vw 58vh at 14% 6%, rgba(129,140,248,.5), transparent 62%),
+    radial-gradient(52vw 52vh at 86% 16%, rgba(244,114,182,.4), transparent 62%),
+    radial-gradient(60vw 60vh at 80% 94%, rgba(45,212,191,.42), transparent 62%),
+    radial-gradient(50vw 50vh at 16% 86%, rgba(167,139,250,.42), transparent 62%);
+  background-size:150% 150%; background-attachment:fixed;
+  animation:glassDrift 28s ease-in-out infinite alternate;
+}
+@keyframes glassDrift{from{background-position:0% 0%}to{background-position:100% 100%}}
+@media(prefers-reduced-motion:reduce){:root[data-theme="glass"] body{animation:none}}
+/* 毛玻璃质感：承载内容的表面加折射模糊，文字仍走深字令牌，保证可读 */
+:root[data-theme="glass"] header,
+:root[data-theme="glass"] nav,
+:root[data-theme="glass"] .card,
+:root[data-theme="glass"] .idx,
+:root[data-theme="glass"] th,
+:root[data-theme="glass"] .sug,
+:root[data-theme="glass"] .nd-panel,
+:root[data-theme="glass"] .modal-panel,
+:root[data-theme="glass"] .vbox,
+:root[data-theme="glass"] .sig,
+:root[data-theme="glass"] .scell,
+:root[data-theme="glass"] .disc,
+:root[data-theme="glass"] .btn,
+:root[data-theme="glass"] .ubtn,
+:root[data-theme="glass"] .nav-toggle,
+:root[data-theme="glass"] .sel,
+:root[data-theme="glass"] .searchbox input,
+:root[data-theme="glass"] .fg input,
+:root[data-theme="glass"] .fg select{
+  -webkit-backdrop-filter:blur(var(--glass-blur)) saturate(1.6);
+  backdrop-filter:blur(var(--glass-blur)) saturate(1.6);
+}
+/* 玻璃容器加强边框与内高光，突出"厚玻璃"边缘折射 */
+:root[data-theme="glass"] .card,
+:root[data-theme="glass"] .sug,
+:root[data-theme="glass"] .modal-panel,
+:root[data-theme="glass"] .nd-panel{
+  border-color:rgba(255,255,255,.9);
+  box-shadow:0 10px 40px rgba(60,80,140,.14), inset 0 1px 0 rgba(255,255,255,.95), inset 0 -1px 0 rgba(255,255,255,.35);
 }
 *{box-sizing:border-box;margin:0;padding:0}
 html,body{background:var(--bg);color:var(--tx);
@@ -1567,7 +1644,7 @@ a:hover{text-decoration:underline;text-underline-offset:3px}
     <div class="uarea" id="uArea">
       <button class="ubtn" id="uLogin">登录 / 注册</button>
     </div>
-    <button class="ubtn" id="themeBtn" title="切换白天 / 夜间模式">☀ 白天</button>
+    <button class="ubtn" id="themeBtn" title="切换白天 / 夜间 / 液态玻璃模式">🌙 夜间</button>
   </div>
   <!-- ponytail: nav 原在 header 外（仅 header 吸顶）→ 页面一滚动，19 个页签的
        导航条就滚出视野，切页签必须回滚到顶。现挪进 header 内整体吸顶；
@@ -5182,13 +5259,22 @@ function ecv(k){
   }
   return v;
 }
+/* 三态主题循环：白天 → 夜间 → 液态玻璃 → 白天。
+   按钮显示的是「点一下会切到的下一个主题」，与旧版二元逻辑一致。 */
+var THEME_ORDER = ['light','dark','glass'];
+var THEME_NEXT_LABEL = {light:'🌙 夜间', dark:'🪟 玻璃', glass:'☀ 白天'};
+var THEME_TITLE = {light:'切换白天 / 夜间 / 液态玻璃模式', dark:'切换夜间 / 液态玻璃 / 白天模式', glass:'切换液态玻璃 / 白天 / 夜间模式'};
 function renderThemeBtn(){
   var b = $('themeBtn');
   if(!b) return;
-  b.textContent = document.documentElement.dataset.theme === 'light' ? '🌙 夜间' : '☀ 白天';
+  var cur = document.documentElement.dataset.theme || 'light';
+  b.textContent = THEME_NEXT_LABEL[cur] || '🌙 夜间';
+  b.title = THEME_TITLE[cur] || '切换主题';
 }
 function toggleTheme(){
-  var next = document.documentElement.dataset.theme === 'light' ? 'dark' : 'light';
+  var cur = document.documentElement.dataset.theme || 'light';
+  var i = THEME_ORDER.indexOf(cur);
+  var next = THEME_ORDER[(i + 1) % THEME_ORDER.length];
   document.documentElement.dataset.theme = next;
   try{ localStorage.setItem('npTheme', next); }catch(e){}
   renderThemeBtn();
