@@ -15,3 +15,9 @@ pymysql>=1.1.0
 #    详见 server/sources/eltdx_source.py 的模块说明。
 eltdx>=3.2
 quantalib>=0.8
+
+# 通达信直连兜底（可选）。国家队 ETF 份额的深市部分默认走上面 eltdx 的
+# finance 快照；实测 eltdx 服务器池的数据可能滞后一个交易日、且日期标注
+# 会提前，故另接一路 pytdx 直连做交叉校准，取校准后更晚的那条。
+# 未安装时自动跳过，深市仍可由深交所快照/东财 f84 兜底，不影响运行。
+pytdx>=1.72

@@ -9,6 +9,16 @@
 
 ### ✨ 新增
 
+#### 📡 国家队深市份额改用通达信 + 日期反推校准（2026-12-11）
+
+- **背景**：深市 14 只 ETF 份额原走东财 `push2` 的 f84，该接口 12-04 起全域名 `RemoteDisconnected`，导致每日只剩沪市 21 只有数据；且沪深发布时点不同（上交所 T 日当晚、深交所 T+1），旧逻辑把深市的「昨日快照」无脑写进 `latest`，使当日深市净买入恒为 0、次日再双日累计
+- **新增数据源**：复用项目内置 `sources/eltdx_source.py`（通达信 7709 协议、带连接池与多服务器轮询）取 `corporate.finance_batch` 的 `zong_gu_ben`（对 ETF 即总份额，单位万股 → ×10000）；另接一路 `pytdx` 直连做兜底
+- **值反推校准** `_tdx_settle_date()`：实测 eltdx 服务器池的 finance 快照会滞后一交易日、而 `updated_date` 仍标成当日（159915 标 20261210 却给 12-09 的 599.37 亿份，12-10 实为 596.80 亿）。因此不信标签、改拿缓存当锚：值若与 `d` 日已有值相同则认 `d`，若与前一交易日相同则退回那一天，都对不上才认 `d`。两条候选（eltdx / pytdx）各自校准后**取更晚的那条**
+- **幂等口径修正**：`refresh()` 的判断依据从 `max(shares)`（由沪市推进）改为 `_covered_date()`（要求沪深 35 只全在）。否则沪市到位即判定"已刷新"，滞后的深市那一天永远补不上
+- **数据修复**：回退 2026-12-11 的深市 14 个错标值（该值实为 12-10 快照，深市当日尚未发布），`status()` 新增 `covered_date` / `deep_date` 便于观测
+- 改前备份：`server/national_team.py.bak_20261211_231441_tdx`、`data/national_team_shares.json.bak_20261211_231441_tdx`、`requirements.txt.bak_20261211_231955_tdx`
+- 验证：同口径 35 只交叉校验，通达信与交易所份额最大相对偏差 `8.67e-08`（float32 精度极限）、最大绝对偏差 2,300 份；force 刷新 9.7 秒完成，`shares_added=252`，12-10 值未被覆盖、12-11 不再出现深市错标；check_national_team 34/34 PASS
+
 #### 🪟 液态玻璃主题（第三套主题）（2026-12-07）
 
 - 安装 `bilalgursen/liquid-glass` skill（GitHub `git clone` 被沙箱 GnuTLS 截断，改用 `curl` 下载 tarball 手动装入 `~/.codebuddy/skills/liquid-glass/`）
