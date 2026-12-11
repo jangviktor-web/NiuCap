@@ -1,5 +1,7 @@
 <div align="center">
 
+**简体中文** · [English](README.en.md) · [日本語](README.ja.md) · [繁體中文](README.zh-TW.md)
+
 <img src="docs/logo.webp" width="180" alt="牛来选股面板 Logo" />
 
 # 🐂 牛来选股面板 · Niucap
@@ -75,6 +77,21 @@
 
 ---
 
+## 🎬 动态演示
+
+> 以下动图为[在线演示站](https://ab1dde4ffb5e275c5.app.workbuddy.link/)实机录制（真实收盘数据），点击任意一张可查看大图。想亲自试？点上方「在线体验」打开即用，免安装、免注册看盘。
+
+| | |
+| :---: | :---: |
+| **📊 市场榜单 — 温度 / 宽度 / 六大榜单**<br>指数、市场温度 13 维、涨跌分布与涨幅榜一屏看清 | **🐂 牛熊速查 — 0~100 温度 + 仓位建议**<br>估值 / 资金 / 情绪 / 技术四类加权，六档仓位 |
+| [![市场榜单与市场温度](docs/demo/demo-1-dashboard.webp)](docs/demo/demo-1-dashboard.webp) | [![牛熊速查温度计](docs/demo/demo-2-bullbear.webp)](docs/demo/demo-2-bullbear.webp) |
+| **🎯 题材雷达 + 🔥 连板梯队**<br>板块四维评分锁定主线，首板到 4+ 板梯队分组 | **📈 个股分析 — 搜代码直达 K 线**<br>技术面结论、MA 通道、60+ 指标与多空评级 |
+| [![题材雷达与连板梯队](docs/demo/demo-3-theme.webp)](docs/demo/demo-3-theme.webp) | [![个股分析K线](docs/demo/demo-4-stock.webp)](docs/demo/demo-4-stock.webp) |
+| **🌟 小白选股 + 🔍 策略选股**<br>四套小白方案一键出结果，29 个策略自由组合 | **📰 双源快讯 + 🌗 昼夜主题**<br>新浪 7×24 + 同花顺互备，一键切换夜间模式 |
+| [![小白选股与策略选股](docs/demo/demo-5-screen.webp)](docs/demo/demo-5-screen.webp) | [![双源快讯与夜间主题](docs/demo/demo-6-news-dark.webp)](docs/demo/demo-6-news-dark.webp) |
+
+---
+
 ## 🎯 为什么用它
 
 <div class="fgrid">
@@ -108,6 +125,7 @@
 <details open>
 <summary><b>展开 / 收起目录</b></summary>
 
+- [🎬 动态演示](#-动态演示)
 - [🎯 为什么用它](#-为什么用它)
 - [✨ 功能总览](#-功能总览)
 - [🖼 页面预览](#-页面预览)
