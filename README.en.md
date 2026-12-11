@@ -6,7 +6,7 @@
 
 **A self-hosted A-share quant dashboard — screening, timing & review in one panel**
 
-*29 screening strategies · Live quotes · Limit-up ladder · Sector radar · Dragon-Tiger list follow-up · Dual-source news wire · Backtesting · Paper trading · Screening review loop · Daily recap · ETF flow watch · Factor lab · Bull/Bear thermometer · Light/Dark themes · Command palette*
+*29 screening strategies · Live quotes · Limit-up ladder · Sector radar · Dragon-Tiger list follow-up · Dual-source news wire · Backtesting · Paper trading · Screening review loop · Daily recap · ETF flow watch · Factor lab · Bull/Bear thermometer · Light/Dark/Liquid Glass themes · Command palette*
 
 <br>
 
@@ -86,7 +86,7 @@
 | 💰 **Paper Trading** | Configurable fees, T+1 and slippage constraints, P&L tracking |
 | ⌨️ **Command Palette** | `Cmd/Ctrl + K` jumps to any module or stock |
 | 🤖 **AI via MCP** | Built-in MCP server — Claude Desktop / Cursor can query quotes, run the 29 strategies, compute 61 indicators |
-| 🌗 **Light / Dark** | One-click theme switch, token-based, red-up/green-down preserved in both |
+| 🌗 **Light / Dark / Liquid Glass** | Three-state theme cycle (☀ light → 🌙 dark → 🪟 glass), token-based, frosted-glass `backdrop-filter` over a colored-glow canvas, zero extra dependencies, red-up/green-down preserved in all three |
 
 ## 🚀 Run It in 5 Minutes
 
