@@ -1,7 +1,5 @@
 <div align="center">
 
-[简体中文](README.md) · [English](README.en.md) · [日本語](README.ja.md) · **繁體中文**
-
 <img src="docs/logo.webp" width="180" alt="牛來選股面板 Logo" />
 
 # 🐂 牛來選股面板 · Niucap
@@ -24,6 +22,10 @@
 [![FastAPI](https://img.shields.io/badge/FastAPI-0.110+-green.svg)](https://fastapi.tiangolo.com/)
 ![No API Key](https://img.shields.io/badge/API%20Key-Not%20required-success.svg)
 ![Self-hosted](https://img.shields.io/badge/Deploy-Local%20%7C%20Cloud%20%7C%20Docker-orange.svg)
+
+<br>
+
+<sub>🌐 [简体中文](README.md) · [English](README.en.md) · [日本語](README.ja.md) · **繁體中文**</sub>
 
 </div>
 
