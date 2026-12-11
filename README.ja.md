@@ -1,0 +1,120 @@
+<div align="center">
+
+[简体中文](README.md) · [English](README.en.md) · **日本語** · [繁體中文](README.zh-TW.md)
+
+<img src="docs/logo.webp" width="180" alt="NiuCap ロゴ" />
+
+# 🐂 NiuCap · 中国A株クオンツ・ダッシュボード
+
+**セルフホスト型A株クオンツ・パネル — 銘柄スクリーニング＋タイミング＋振り返りを一体化**
+
+*29のスクリーニング戦略 · リアルタイム相場 · 連板（連続ストップ高）ラダー · セクターレーダー · 龍虎榜フォローアップ · 2ソース速報 · バックテスト · 仮想取引 · 選股レビューループ · デイリー総括 · ETFフロー監視 · ファクターラボ · 強気/弱気温度計 · ライト/ダークテーマ · コマンドパレット*
+
+<br>
+
+<a href="https://ab1dde4ffb5e275c5.app.workbuddy.link/" target="_blank"><img src="https://img.shields.io/badge/%E2%9A%A1%20Live%20Demo-Open%20the%20demo%20site-FF6B35?style=for-the-badge&labelColor=2D2D2D" alt="ライブデモ"></a>
+
+<sub>インストール不要 · 開いてすぐ使える · デモデータはプレビュー用</sub>
+
+<br>
+
+[![Version](https://img.shields.io/badge/version-v1.1.1-blue.svg)](CHANGELOG.md)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+[![Python](https://img.shields.io/badge/Python-3.11+-blue.svg)](https://www.python.org/)
+[![FastAPI](https://img.shields.io/badge/FastAPI-0.110+-green.svg)](https://fastapi.tiangolo.com/)
+![No API Key](https://img.shields.io/badge/API%20Key-Not%20required-success.svg)
+![Self-hosted](https://img.shields.io/badge/Deploy-Local%20%7C%20Cloud%20%7C%20Docker-orange.svg)
+
+</div>
+
+<br>
+
+![市場ダッシュボード](docs/screenshots/01-dashboard.webp)
+
+<div align="center">
+
+> `niucap` = 「牛」（A株スラングで急騰株）+ capture。**APIキー不要・100%ローカル。**
+>
+> 本ページは日本語版です。完全なドキュメント（デプロイ手順・設定・FAQ）は[中国語README](README.md)をご覧ください。
+
+</div>
+
+---
+
+## 🎬 アニメーションデモ
+
+> [デモサイト](https://ab1dde4ffb5e275c5.app.workbuddy.link/)を実際の引けデータで録画したものです。クリックで拡大表示できます。
+
+| | |
+| :---: | :---: |
+| **📊 市場ダッシュボード — 温度 / ブレッドス / ランキング**<br>指数・市場温度13次元・騰落分布・値上がり率ランキングを一画面で | **🐂 強気/弱気温度計 — 0〜100点＋ポジション提案**<br>バリュエーション / 資金 / センチメント / テクニカルの加重、6段階の推奨比率 |
+| [![市場ダッシュボード](docs/demo/demo-1-dashboard.webp)](docs/demo/demo-1-dashboard.webp) | [![強気弱気温度計](docs/demo/demo-2-bullbear.webp)](docs/demo/demo-2-bullbear.webp) |
+| **🎯 セクターレーダー + 🔥 連板ラダー**<br>4次元スコアで主テーマを特定、初板〜4連板以上をグループ化 | **📈 個別株分析 — コード検索でKラインへ直行**<br>テクニカル結論・MAチャネル・60以上の指標と強弱レーティング |
+| [![セクターレーダーと連板ラダー](docs/demo/demo-3-theme.webp)](docs/demo/demo-3-theme.webp) | [![個別株分析Kライン](docs/demo/demo-4-stock.webp)](docs/demo/demo-4-stock.webp) |
+| **🌟 初心者スクリーニング + 🔍 戦略スクリーニング**<br>4つの初心者プランをワンクリックで、29戦略を自由に組み合わせ | **📰 2ソース速報 + 🌗 ライト/ダークテーマ**<br>新浪7×24＋同花順の相互バックアップ、ワンクリックで夜間モード |
+| [![初心者と戦略スクリーニング](docs/demo/demo-5-screen.webp)](docs/demo/demo-5-screen.webp) | [![速報とダークテーマ](docs/demo/demo-6-news-dark.webp)](docs/demo/demo-6-news-dark.webp) |
+
+---
+
+## 🎯 NiuCapを使う理由
+
+| | |
+|---|---|
+| 🔑 **APIキーゼロ、コマンド一つ** | 相場は騰訊 / 新浪 / 同花順 / 東財の公開エンドポイント、センチメント分析はローカル辞書エンジン。登録・課金・レート制限なし。 |
+| ⚡ **全市場スキャンが秒単位** | 6ファミリー29戦略（トレンド形態 / 出来高・ストップ高 / 反転・ボラティリティ / パターン類似度 / 古典指標 / 分足）、和集合・積集合の組み合わせ自由。 |
+| 🔒 **データは自分の手元に** | ローカルSQLite（またはクラウドMySQL互換DB）、日足データは自分のディスクに保存。 |
+| 🧠 **選んだら振り返れる** | スクリーニングは自動保存され、ウィンドウ勝率（09:30–09:50買付・当日引け決済のシミュレーション）や選定後のパフォーマンスを後から確認可能。 |
+
+## ✨ 主な機能
+
+| モジュール | 内容 |
+|---|---|
+| 🌟 **初心者スクリーニング** | 4プラン（堅実ブルーチップ / 売られ過ぎ反発 / 成長アクティブ / ストップ高ホット）、0〜100の親しみやすさスコアと平易な理由 |
+| 🔍 **戦略スクリーニング** | 29戦略、和集合/積集合、全市場を秒単位でスキャン |
+| 🎯 **条件スクリーニング** | PER / PBR / 時価総額 / 騰落率 / 回転率フィルター、プリセット、自然言語スクリーニング |
+| 📈 **個別株分析** | 日足/週足/月足＋分足Kライン、MA＋ボリンジャー/ドンチャン/ケルトナーチャネル、MACD/RSI/KDJ、60以上の指標、資金フロー、チップ分布、ファンダメンタルズ、AI深掘りカード |
+| 🔥 **連板ラダー＋センチメントサイクル** | 連板数グループ化と6段階センチメント（凍結→点火→主上昇→クライマックス→後退→修復） |
+| 🎯 **セクターレーダー** | 業界セクターを強さ / 資金 / 幅 / 持続性の4次元でスコアリング |
+| 🧪 **バックテスト** | T+1・手数料・印紙税・スリッページ、損切り/利確、ピラミッディング、グリッド＆ウォークフォワード検証 |
+| 📊 **市場ダッシュボード** | 6大ランキング＋市場温度（13次元）＋ブレッドス＋マクロ指標＋金相場 |
+| 🐯 **龍虎榜フォローアップ** | 掲載理由とD+1 / D+2 / D+5 / D+10の調整後リターン |
+| 📰 **2ソース速報** | 新浪7×24＋同花順、重要ニュースのハイライト、センチメントタグ、関連銘柄リンク |
+| 🐂 **強気/弱気温度計** | 0〜100点＋6段階ポジション提案、センチメントレーダー、恐怖/強欲指数 |
+| 🧪 **ファクターラボ** | 12ファクターのクロスセクションIC/ICIR検定、BH多重検定補正、五分位リターン |
+| 💰 **仮想取引** | 手数料設定可能、T+1・スリッページ制約、損益トラッキング |
+| ⌨️ **コマンドパレット** | `Cmd/Ctrl + K` で任意のモジュール・銘柄へジャンプ |
+| 🤖 **MCP経由のAI連携** | 内蔵MCPサーバー — Claude Desktop / Cursorから相場照会・29戦略実行・61指標計算が可能 |
+| 🌗 **ライト / ダーク** | ワンクリック切替、トークンベース、赤上げ緑下げは両テーマで維持 |
+
+## 🚀 5分で起動
+
+> 💡 インストール前にまず[**ライブデモ**](https://ab1dde4ffb5e275c5.app.workbuddy.link/)をお試しください。
+
+```bash
+git clone https://github.com/jangviktor-web/NiuCap.git niucap
+cd niucap
+python -m venv .venv && source .venv/bin/activate   # Windows: .venv\Scripts\activate
+pip install -r requirements.txt
+python server/run.py
+# http://localhost:8899 を開く
+```
+
+Python ≥ 3.11 が必要です。APIキーは不要（無料の公開相場ソースのみ）。WorkBuddyクラウドへのワンクリックデプロイ、Dockerセルフホスト（ポート `8899`、データボリューム `./data`）にも対応。詳細は[中国語README](README.md)をご覧ください。
+
+## 🧱 技術スタック
+
+| レイヤー | 技術 |
+|---|---|
+| バックエンド | Python 3.11 · FastAPI · uvicorn |
+| データ | pandas · numpy |
+| ストレージ | SQLite（デフォルト）/ MySQL互換DB（クラウド） |
+| フロントエンド | 素の HTML / CSS / JS · ECharts — ビルド工程ゼロ |
+| 相場ソース | 騰訊 / 新浪 / 同花順 / 東財 公開エンドポイント、マルチソース・フェイルオーバー |
+
+## ⚠️ 免責事項
+
+市場データは公開エンドポイント由来のため、遅延や誤差を含む場合があります。本ツールは学習・研究専用であり、**投資助言ではありません**。市場にはリスクがあり、本ツールを用いた取引判断は自己責任となります。
+
+## 📜 ライセンス
+
+[MIT](LICENSE)
