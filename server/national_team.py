@@ -19,7 +19,7 @@ from __future__ import annotations
 import json
 import os
 import time
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional
 
 import requests
@@ -99,7 +99,13 @@ HOT = 10           # 明细矩阵最近交易日数
 # 早于 WINDOW_START 或落在两个窗口之间不刷，避免空跑打源。
 WINDOW_START = "08:00"
 WINDOW_END = "10:00"
+# 兜底是「小时区间」不是精确分钟：守卫线程的检查时刻分钟偏移随机，
+# 精确匹配 "16:00"/"23:00" 几乎永远撞不上（2026-12-11 排查确认）。
 FALLBACK_TIMES = ("16:00", "23:00")
+FALLBACK_RANGES = (("16:00", "16:59"), ("23:00", "23:59"))
+# 官方份额按北京时间发布；显式 UTC+8，不依赖服务器本地时区。
+BJ_TZ = timezone(timedelta(hours=8))
+ATTEMPT_GAP = 25 * 60   # 数据未发布时同窗口内重试的最小间隔（秒）
 COLLECT_AFTER = WINDOW_START   # 兼容旧字段：对外仍说「早盘后自动刷新」
 BOARD_TTL = 300    # 前端看板缓存 5 分钟
 
@@ -156,7 +162,7 @@ def _fetch_shares_incremental(cache: Dict[str, Any]) -> int:
     """增量拉沪市份额（上交所逐日）+ 深市（东财 f84 快照兜底）。返回补入格数。"""
     hist = cache.setdefault("shares", {})
     cal = _trade_days(cache)
-    today = datetime.now()
+    today = _now_bj().replace(tzinfo=None)
     # 只拉最近 12 个工作日（覆盖周末/晚发布），交易日过滤在非交易日兜底时放宽
     window = []
     d = today
@@ -253,19 +259,46 @@ def _fetch_nav() -> Dict[str, Dict[str, float]]:
     return nav
 
 
-def in_window() -> bool:
-    """当前是否落在允许的刷新窗口（早盘主抓 / 下午与晚间兜底）。"""
-    hm = time.strftime("%H:%M")
-    return WINDOW_START <= hm <= WINDOW_END or hm in FALLBACK_TIMES
+def _now_bj(now: Optional[datetime] = None) -> datetime:
+    return now if now is not None else datetime.now(BJ_TZ)
+
+
+def in_window(now: Optional[datetime] = None) -> bool:
+    """当前（北京时间）是否落在允许的刷新窗口（早盘主抓 / 下午与晚间兜底）。"""
+    hm = _now_bj(now).strftime("%H:%M")
+    if WINDOW_START <= hm <= WINDOW_END:
+        return True
+    return any(lo <= hm <= hi for lo, hi in FALLBACK_RANGES)
+
+
+def _expected_date(cache: Dict[str, Any], today: Optional[datetime] = None) -> str:
+    """按 T+1 发布口径，今天「应该已经能拿到」的最新份额日期（YYYYMMDD）。
+
+    = 今天之前的最后一个交易日。优先用缓存里的交易日历；日历缺失或
+    过期（最新日距今 >14 天）时退化为「跳过周末」的工作日推算——
+    节假日会多试几次窗口（有 ATTEMPT_GAP 节流），无害。
+    """
+    t = _now_bj(today).replace(tzinfo=None)
+    cal = sorted(_trade_days(cache))
+    if cal and cal[-1] >= (t - timedelta(days=14)).strftime("%Y%m%d"):
+        prev = [d for d in cal if d < t.strftime("%Y%m%d")]
+        if prev:
+            return prev[-1]
+    d = t - timedelta(days=1)
+    while d.weekday() >= 5:
+        d -= timedelta(days=1)
+    return d.strftime("%Y%m%d")
 
 
 def refresh(force: bool = False) -> Optional[Dict[str, Any]]:
     """按「数据日」幂等刷新份额+净值，清看板缓存。
 
-    官方份额 T+1 发布，所以一天真正能拿到的新数据只有一次；守卫线程每小时
-    检查，但同一数据日只刷一次（数据日已覆盖即跳过），不靠 30 分钟节流——
-    那样会在 20:00~23:59 每 30 分钟重复打源，白白消耗数据源。
-    force=true 无视窗口与幂等，用于手动补数。
+    官方份额 T+1 发布，所以一天真正能拿到的新数据只有一次。幂等判断
+    按「应有数据日」：已有份额日期 >= 上一个交易日才跳过，应有日期
+    每天自然推进。⚠️ 不要写成 meta.last_date >= have——首次刷新后
+    两者相等、have 不刷新就永不推进，会死锁成永远跳过（2026-12-04
+    上线后数据停在 12-03 一周即此因）。数据未发布时靠 ATTEMPT_GAP
+    节流重试，不空打源。force=true 无视窗口与幂等，用于手动补数。
     """
     global _BOARD_CACHE
     cache = _load(SHARES_PATH, {"shares": {}})
@@ -273,15 +306,19 @@ def refresh(force: bool = False) -> Optional[Dict[str, Any]]:
     if not force and not in_window():
         return None
     if not force:
-        # 数据日幂等：已覆盖最近交易日就跳过，避免同日重复抓
-        last = _load_meta().get("last_date", "")
-        if last and last >= have and _load_meta().get("last_refresh", 0):
+        # 数据日幂等：已有数据已覆盖「应有数据日」才跳过
+        if have and have >= _expected_date(cache):
+            return None
+        # 数据还没发布（have 落后）时节流重试，避免窗口内反复打源
+        last_attempt = _load_meta().get("last_attempt", 0) or 0
+        if time.time() - last_attempt < ATTEMPT_GAP:
             return None
     n = _fetch_shares_incremental(cache)
     _save(SHARES_PATH, cache)
     nav = _fetch_nav()
     new_date = max(cache.get("shares") or [""])
-    _save_meta({"last_refresh": time.time(), "last_date": new_date})
+    _save_meta({"last_refresh": time.time(), "last_attempt": time.time(),
+                "last_date": new_date})
     _BOARD_CACHE = {"at": 0.0, "data": None}
     print(f"[nat_team] 刷新完成：份额 +{n} 格，份额日期至 {new_date}", flush=True)
     return {"ok": True, "shares_added": n, "last_date": new_date, "nav_n": len(nav)}
@@ -557,7 +594,7 @@ def _compute() -> Dict[str, Any]:
     return {
         "ok": True,
         "asof": _fmt_date(today),
-        "updated": datetime.now().strftime("%Y-%m-%d %H:%M"),
+        "updated": _now_bj().strftime("%Y-%m-%d %H:%M"),
         "count": len(etfs),
         "kpis": kpis,
         "dates": [_fmt_date(d) for d in plot_dates],
@@ -601,7 +638,7 @@ def status() -> Dict[str, Any]:
         "targets": len(TARGETS),
         "base23": len(BASE23),
         "last_refresh": meta.get("last_refresh", 0),
-        "schedule": "每交易日 08:00~10:00 主抓（16:00/23:00 兜底）· 数据日幂等，同日只刷一次",
+        "schedule": "每交易日 08:00~10:00 主抓（16:00~16:59/23:00~23:59 兜底，北京时间）· 按应有数据日幂等",
         "window": WINDOW_START + "~" + WINDOW_END,
         "fallback": list(FALLBACK_TIMES),
         "in_window": in_window(),
