@@ -228,11 +228,12 @@ def startup():
             time.sleep(3600)
 
     def _national_team_loop():
-        """国家队 ETF 申赎追踪守卫：每小时查一次，仅在发布窗口内动作。
+        """国家队 ETF 申赎追踪守卫：每 10 分钟查一次，仅在发布窗口内动作。
 
         官方份额是 T+1 次日发布（今日收盘份额明早才出），对齐参考项目节奏：
-        08:00~10:00 主抓 + 16:00/23:00 兜底。refresh 内部按「数据日」幂等，
-        同一交易日只真正拉一次；窗口外的小时检查直接跳过，不空跑打源。
+        08:00~10:00 主抓 + 16:00~16:59/23:00~23:59 兜底（北京时间）。
+        refresh 内部按「应有数据日」幂等，同一交易日只真正拉一次；
+        窗口外直接跳过，不空跑打源。
         """
         time.sleep(45)
         while True:
@@ -244,7 +245,7 @@ def startup():
                         print(f"[national_team] 已刷新份额至 {rec['last_date']}（+{rec['shares_added']} 格）")
             except Exception as e:
                 print(f"[national_team] 刷新失败（下一轮再试）：{e}")
-            time.sleep(3600)
+            time.sleep(600)
 
     threading.Thread(target=_warm_review, daemon=True).start()
     threading.Thread(target=_etf_flow_loop, daemon=True).start()
