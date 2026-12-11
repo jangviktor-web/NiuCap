@@ -1,7 +1,5 @@
 <div align="center">
 
-**简体中文** · [English](README.en.md) · [日本語](README.ja.md) · [繁體中文](README.zh-TW.md)
-
 <img src="docs/logo.webp" width="180" alt="牛来选股面板 Logo" />
 
 # 🐂 牛来选股面板 · Niucap
@@ -31,6 +29,10 @@
 [![No API Key](https://img.shields.io/badge/API%20Key-不需要-success.svg)](#-5-分钟跑起来)
 [![Self-hosted](https://img.shields.io/badge/部署-本机-%7C-云端-%7C-Docker-orange.svg)](#-5-分钟跑起来)
 [![Mobile](https://img.shields.io/badge/移动端-响应式-9cf.svg)](#-5-分钟跑起来)
+
+<br>
+
+<sub>🌐 **简体中文** · [English](README.en.md) · [日本語](README.ja.md) · [繁體中文](README.zh-TW.md)</sub>
 
 </div>
 
