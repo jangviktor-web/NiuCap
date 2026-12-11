@@ -23,6 +23,17 @@ ok(len(nav) >= 30, f"B2 净值覆盖 {len(nav)} 只")
 ok(len(nt.TARGETS) == 35 and len(nt.BASE23) == 23, "B3 篮子 35 只 / 汇金基础 23 只")
 ok(len({c for c, _, _, _ in nt.TARGETS}) == 35, "B4 标的代码无重复")
 
+# 刷新守卫回归（2026-12-11 死锁 bug：meta.last_date>=have 永远跳过）
+from datetime import datetime as _dt
+ok(nt._expected_date({}, _dt(2026, 12, 11)) == "20261210", "B4.1 周五应有数据日=周四")
+ok(nt._expected_date({}, _dt(2026, 12, 14)) == "20261211", "B4.2 周一应有数据日=上周五")
+ok(nt._expected_date({"trade_days": {"days": ["20261209", "20261210", "20261211"]}},
+                     _dt(2026, 12, 11)) == "20261210", "B4.3 交易日历口径应有数据日")
+ok(nt.in_window(_dt(2026, 12, 11, 8, 30)), "B4.4 早盘窗口内")
+ok(nt.in_window(_dt(2026, 12, 11, 16, 37)), "B4.5 16 点兜底区间内（非精确分钟）")
+ok(nt.in_window(_dt(2026, 12, 11, 23, 5)), "B4.6 23 点兜底区间内")
+ok(not nt.in_window(_dt(2026, 12, 11, 12, 0)), "B4.7 窗口外不刷")
+
 d = nt.board(force=True)
 ok(d.get("ok") is True, "B5 看板计算成功", d.get("error"))
 if d.get("ok"):
