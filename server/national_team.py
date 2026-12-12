@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import json
 import os
+import threading
 import time
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional
@@ -30,6 +31,7 @@ ROOT = os.path.dirname(HERE)
 SHARES_PATH = os.path.join(ROOT, "data", "national_team_shares.json")
 NAV_PATH = os.path.join(ROOT, "data", "national_team_nav.json")
 KLINE_PATH = os.path.join(ROOT, "data", "national_team_kline.json")
+BOARD_PATH = os.path.join(ROOT, "data", "national_team_board.json")
 
 # 23 只汇金基础持仓（2025 年报口径）+ 救市新增品种
 BASE23 = {
@@ -110,6 +112,8 @@ COLLECT_AFTER = WINDOW_START   # 兼容旧字段：对外仍说「早盘后自�
 BOARD_TTL = 300    # 前端看板缓存 5 分钟
 
 _BOARD_CACHE: Dict[str, Any] = {"at": 0.0, "data": None}
+_BOARD_LOCK = threading.Lock()
+_BOARD_REFRESHING = {"v": False}
 _KLINE_CACHE: Optional[Dict[str, Any]] = None
 
 
@@ -833,15 +837,54 @@ def _compute() -> Dict[str, Any]:
     }
 
 
+def _board_refresh_bg() -> None:
+    """后台重算看板：有旧数据时先返回旧值，避免首屏阻塞 20s+。"""
+    with _BOARD_LOCK:
+        if _BOARD_REFRESHING["v"]:
+            return
+        _BOARD_REFRESHING["v"] = True
+
+    def run():
+        try:
+            data = _compute()
+            if data.get("ok"):
+                ts = time.time()
+                _save(BOARD_PATH, {"at": ts, "data": data})
+                _BOARD_CACHE.update({"at": ts, "data": data})
+        except Exception:
+            pass
+        finally:
+            _BOARD_REFRESHING["v"] = False
+
+    threading.Thread(target=run, daemon=True).start()
+
+
 def board(force: bool = False) -> Dict[str, Any]:
     now = time.time()
-    if not force and _BOARD_CACHE["data"] and now - _BOARD_CACHE["at"] < BOARD_TTL:
-        return _BOARD_CACHE["data"]
+    if not force:
+        # 冷启动：先读磁盘快照，重启后首屏不再等 _compute（约 20~30s）
+        if _BOARD_CACHE["data"] is None:
+            disk = _load(BOARD_PATH, None)
+            if isinstance(disk, dict) and disk.get("data"):
+                _BOARD_CACHE.update({"at": float(disk.get("at") or 0), "data": disk["data"]})
+        if _BOARD_CACHE["data"]:
+            age = now - _BOARD_CACHE["at"]
+            if age < BOARD_TTL:
+                return _BOARD_CACHE["data"]
+            stale = dict(_BOARD_CACHE["data"])
+            stale["stale"] = True
+            stale["cache_age_sec"] = int(max(0, age))
+            _board_refresh_bg()
+            return stale
     try:
         data = _compute()
     except Exception as e:
         return {"ok": False, "error": f"{type(e).__name__}: {str(e)[:120]}"}
     _BOARD_CACHE.update({"at": now, "data": data})
+    try:
+        _save(BOARD_PATH, {"at": now, "data": data})
+    except Exception:
+        pass
     return data
 
 

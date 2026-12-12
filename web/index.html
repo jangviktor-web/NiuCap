@@ -145,7 +145,7 @@ if (typeof echarts === 'undefined') {
   --shadow:0 6px 28px rgba(60,80,140,.10), inset 0 1px 0 rgba(255,255,255,.85);
   --radius:14px;
   --muted:var(--tx3); --tx1:var(--tx); --border:var(--line);
-  --glass-blur:18px;
+  --glass-blur:14px;
   --ec-tip-bg:rgba(255,255,255,.9); --ec-tip-fg:#16203a;
   --ec-line:rgba(148,163,184,.42); --ec-split:rgba(148,163,184,.22); --ec-text:#64708a;
   --ec-down-line:#0b7a4d; --ec-up-line:#c62828;
@@ -182,6 +182,23 @@ if (typeof echarts === 'undefined') {
   -webkit-backdrop-filter:blur(var(--glass-blur)) saturate(1.6);
   backdrop-filter:blur(var(--glass-blur)) saturate(1.6);
 }
+/* 低端设备自动降级：运行时实测帧率 <45fps 时给 <html> 加 .glass-lite，
+   关掉所有背景模糊、改用高不透明度纯色。视觉仍是浅色玻璃卡片，但不再每帧
+   做背景采样 —— 这是用户实测「玻璃滚动只有 21fps」的兜底（headless 复现不出，
+   说明与合成器/GPU 有关，只能运行时按真实帧率判断）。 */
+:root[data-theme="glass"].glass-lite header,
+:root[data-theme="glass"].glass-lite nav,
+:root[data-theme="glass"].glass-lite .sug,
+:root[data-theme="glass"].glass-lite .nd-panel,
+:root[data-theme="glass"].glass-lite .modal-panel,
+:root[data-theme="glass"].glass-lite .mbox,
+:root[data-theme="glass"].glass-lite .vbox{
+  -webkit-backdrop-filter:none; backdrop-filter:none;
+  background:rgba(250,251,255,.97);
+}
+:root[data-theme="glass"].glass-lite .card,
+:root[data-theme="glass"].glass-lite .modal-panel,
+:root[data-theme="glass"].glass-lite .nd-panel{background:rgba(250,251,255,.94)}
 /* 卡片与控件：半透明纯色 + 内侧高光，不做 backdrop-filter */
 :root[data-theme="glass"] .card,
 :root[data-theme="glass"] .idx,
@@ -189,7 +206,9 @@ if (typeof echarts === 'undefined') {
 :root[data-theme="glass"] .sig,
 :root[data-theme="glass"] .scell,
 :root[data-theme="glass"] .disc,
-:root[data-theme="glass"] .btn,
+/* 主按钮不能套「半透明白底」：.btn.pri 是深色底 + 白字，被这条规则覆盖后
+   会变成白底白字（用户实测「登录按钮几乎看不见」）。只给中性与次级按钮上白底。 */
+:root[data-theme="glass"] .btn:not(.pri):not(.on),
 :root[data-theme="glass"] .ubtn,
 :root[data-theme="glass"] .nav-toggle,
 :root[data-theme="glass"] .sel,
@@ -203,6 +222,14 @@ if (typeof echarts === 'undefined') {
 /* 弹窗背景加实一点：blur 不可用（低端机/降级）时正文也不能透出下面的字 */
 :root[data-theme="glass"] .modal-panel,
 :root[data-theme="glass"] .nd-panel{background:rgba(255,255,255,.9)}
+/* 登录弹窗用的是 .mbox（不是 .modal-panel）：--card 是 .66 白，透字严重。
+   这里给到 .97 + blur，正文与按钮都在实底上，深色主按钮的白字对比度恢复到 5:1 以上。 */
+:root[data-theme="glass"] .mbox{
+  background:rgba(252,253,255,.97);
+  -webkit-backdrop-filter:blur(18px) saturate(1.5);
+  backdrop-filter:blur(18px) saturate(1.5);
+  border:1px solid rgba(255,255,255,.95);
+}
 /* 玻璃容器加强边框与内高光，突出"厚玻璃"边缘折射 */
 :root[data-theme="glass"] .card,
 :root[data-theme="glass"] .sug,
@@ -226,7 +253,10 @@ header{background:var(--card);border-bottom:1px solid var(--line);position:stick
    改由这里提供（header 自身的 border-bottom 现在落在 nav 底部，与 nav 的
    重叠成一条，视觉上和改动前一致）。 */
 .hd{max-width:1280px;margin:0 auto;padding:12px 16px;display:flex;align-items:center;gap:14px;flex-wrap:wrap;border-bottom:1px solid var(--line)}
-.logo{font-size:17px;font-weight:700;letter-spacing:-.2px;display:flex;align-items:center;gap:8px;white-space:nowrap}
+.logo{font-size:17px;font-weight:700;letter-spacing:-.2px;display:flex;align-items:center;gap:8px;white-space:nowrap;min-width:0}
+/* 标题不能被 flex 压成半个字：桌面用全称，窄屏换「牛来选股」短名（整词替换，不做省略号） */
+.logo .lgtxt{flex:none;white-space:nowrap}
+.logo .lgshort{display:none}
 .logo .dot{width:9px;height:9px;border-radius:50%;background:var(--up);box-shadow:0 0 0 3px rgba(246,70,93,.15)}
 .logo small{font-weight:400;color:var(--tx3);font-size:12px}
 .searchbox{position:relative;flex:1;min-width:190px;max-width:380px}
@@ -440,6 +470,7 @@ tbody tr:hover{background:var(--line2)}
 .load{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:9px;padding:40px;color:var(--tx3);font-size:13px}
 .ldhead{display:flex;align-items:center;gap:9px}
 .ldsec{font-size:11px;color:var(--tx3);font-variant-numeric:tabular-nums;min-width:26px}
+.ldtip{font-size:11.5px;color:var(--tx3);text-align:center;line-height:1.6;max-width:440px;margin-top:2px}
 /* P0-11：慢接口骨架屏（静态占位 + 脉冲），配合已等待秒数 */
 .skel{display:flex;flex-direction:column;gap:8px;margin-top:6px;width:min(520px,86%)}
 .skel i{display:block;height:11px;border-radius:6px;
@@ -547,7 +578,12 @@ tbody tr:hover{background:var(--line2)}
   /* P0-8：顶栏压到一行。实测改前 168px / 4 行（菜单、用户、搜索、页签），
      现在：菜单+标题+搜索图标+登录+主题 = 1 行，页签行 1 行，合计 ≤96px。 */
   .hd{padding:7px 10px;gap:7px;flex-wrap:nowrap}
-  .logo{font-size:15px;min-width:0;overflow:hidden;text-overflow:ellipsis} .logo small{display:none}
+  /* P0-8 续：390 宽下「菜单+标题+搜索+运行徽标+登录+主题」合计 425px 会横向溢出。
+     正常态徽标收进抽屉（🩺 系统巡检），异常态仍留在头部保证告警可见。 */
+  .hbadge.ok{display:none!important}
+  .hbadge{padding:3px 6px;font-size:11px}
+  .logo{font-size:15px;min-width:0;flex:none} .logo small{display:none}
+  .logo .lgfull{display:none} .logo .lgshort{display:inline}
   .navinner{padding:0 10px;min-height:36px}
   /* 搜索框收成图标：点开后才浮出全宽输入层 */
   .searchbox{display:none;order:0}
@@ -964,6 +1000,12 @@ tbody tr:hover{background:var(--line2)}
 .rvwarn b{color:var(--tx1)}
 .rvwarn ul{margin:4px 0 0;padding-left:16px}
 .bbdim:last-child{border-bottom:none}
+/* 历史复盘双口径：存档行 + 紧凑的重算对照行（换行占满，不挤右侧状态列） */
+.bbdim.rv2{flex-wrap:wrap;row-gap:2px;align-items:flex-start}
+.rv2 .st{flex:1;min-width:0}
+.rvrec{width:100%;font-size:11.5px;line-height:1.55;color:var(--tx3);
+  padding:1px 0 3px 82px}
+@media(max-width:520px){ .rvrec{padding-left:0} }
 .bbdim .nm{width:74px;color:var(--tx2);flex:none}
 .bbdim .dots{display:flex;gap:2px;flex:none}
 .bbdim .dots i{width:6px;height:6px;border-radius:2px;background:var(--line);display:block}
@@ -1739,8 +1781,12 @@ html{scroll-padding-top:96px}
 .card-h h2::before{width:4px;height:16px;border-radius:3px}
 .card-b{padding:20px}
 /* P1-8：长页页内目录 + 返回顶部 */
-.toc{display:flex;gap:6px;overflow-x:auto;padding:10px 2px 2px;-webkit-overflow-scrolling:touch}
+.toc{display:flex;gap:6px;overflow-x:auto;padding:8px 10px;margin:10px 0 12px;
+  background:var(--card2,var(--card));border:1px solid var(--line);border-radius:10px;
+  -webkit-overflow-scrolling:touch;align-items:center}
 .toc:empty{display:none}
+.toc::before{content:'本页导航';flex:none;font-size:11px;color:var(--tx3);margin-right:2px;
+  padding-right:8px;border-right:1px solid var(--line2);line-height:1.4}
 .toc button{flex:none;font-size:12px;padding:6px 11px;border:1px solid var(--line);
   border-radius:999px;background:var(--card);color:var(--tx2);cursor:pointer;white-space:nowrap}
 .toc button:hover{border-color:var(--accent);color:var(--accent)}
@@ -1762,7 +1808,7 @@ a:hover{text-decoration:underline;text-underline-offset:3px}
   <div class="hd">
     <!-- 手机端菜单按钮固定为顶栏第一个元素：任何屏宽/换行下始终在最左侧 -->
     <button class="nav-toggle" id="navToggleM" aria-label="菜单" aria-expanded="false" style="display:none"><span class="bars">☰</span>菜单</button>
-    <div class="logo"><span class="dot"></span>牛来选股面板 <small>A股量化选股与择时分析</small></div>
+    <div class="logo"><span class="dot"></span><span class="lgtxt"><span class="lgfull">牛来选股面板</span><span class="lgshort">牛来选股</span></span> <small>A股量化选股与择时分析</small></div>
     <button class="ubtn mobonly" id="mobSearchBtn" aria-label="搜索股票" title="搜索股票">🔍</button>
     <div class="searchbox">
       <span class="ico">🔍</span>
@@ -1788,25 +1834,27 @@ a:hover{text-decoration:underline;text-underline-offset:3px}
          → skipped: 全项目 JSON/CSS 选择器改写, add when 确认无外部深链依赖。 -->
     <button data-tab="hot" style="display:none">🔥 市场热点</button>
     <button data-tab="moves" style="display:none">🚨 异动监控</button>
-    <button data-tab="newbie" data-group="pick">🌟 小白选股</button>
-    <button data-tab="watch" data-group="mine">⭐ 我的自选</button>
-    <button data-tab="paper" data-group="mine">💰 虚拟盘</button>
-    <button data-tab="strategy" data-group="pick">🔍 策略选股</button>
-    <button data-tab="backtest" data-group="analysis">🧪 策略回测</button>
-    <button data-tab="etf" data-group="pick">🏦 ETF筛选</button>
-    <button data-tab="etfflow" data-group="pick">💧 ETF资金</button>
-    <button data-tab="natteam" data-group="watch">🏦 国家队追踪</button>
-    <button data-tab="screen" data-group="pick">🎯 条件选股</button>
-    <button data-tab="history" data-group="pick">📜 历史选股</button>
-    <button data-tab="stock" data-group="analysis">📈 个股分析</button>
+    <!-- P2：DOM 顺序 = 抽屉分组顺序（看盘→选股→资金→分析→我的），
+         两边同源，避免同一模块在不同入口排位不一致 -->
     <button data-tab="bullbear" data-group="watch">🐂 牛熊速查</button>
     <button data-tab="limitup" data-group="watch">🔥 连板梯队</button>
     <button data-tab="theme" data-group="watch">🎯 题材雷达</button>
-    <button data-tab="compare" data-group="analysis">⚖️ 多股对比</button>
-    <button data-tab="factorlab" data-group="analysis">🧪 因子实验室</button>
     <button data-tab="news" data-group="watch">📰 快讯</button>
     <button data-tab="review" data-group="watch">📋 复盘</button>
     <button data-tab="rvhist" data-group="watch">📚 复盘历史</button>
+    <button data-tab="newbie" data-group="pick">🌟 小白选股</button>
+    <button data-tab="strategy" data-group="pick">🔍 策略选股</button>
+    <button data-tab="screen" data-group="pick">🎯 条件选股</button>
+    <button data-tab="etf" data-group="pick">🏦 ETF筛选</button>
+    <button data-tab="history" data-group="pick">📜 历史选股</button>
+    <button data-tab="natteam" data-group="watch">🏦 国家队追踪</button>
+    <button data-tab="etfflow" data-group="pick">💧 ETF资金</button>
+    <button data-tab="stock" data-group="analysis">📈 个股分析</button>
+    <button data-tab="compare" data-group="analysis">⚖️ 多股对比</button>
+    <button data-tab="factorlab" data-group="analysis">🧪 因子实验室</button>
+    <button data-tab="backtest" data-group="analysis">🧪 策略回测</button>
+    <button data-tab="watch" data-group="mine">⭐ 我的自选</button>
+    <button data-tab="paper" data-group="mine">💰 虚拟盘</button>
     <button data-tab="alerts" data-group="mine">🔔 监控中心<span class="adot" id="alertDot" style="display:none"></span></button>
     <button data-tab="about" data-group="mine">ℹ️ 关于</button>
     <button data-tab="admin" id="tabBtnAdmin" style="display:none" data-group="mine">⚙️ 后台管理</button>
@@ -3983,11 +4031,14 @@ function setupNavDrawer(){
   var TAB_ORDER = {};
   document.querySelectorAll('.tabs button[data-tab]').forEach(function(b, i){ TAB_ORDER[b.dataset.tab] = i; });
   var html = '';
-  NAV_GROUPS.forEach(function(g){
-    var its = [];
-    g.items.slice().sort(function(a, b){
-      return (TAB_ORDER[a] == null ? 99 : TAB_ORDER[a]) - (TAB_ORDER[b] == null ? 99 : TAB_ORDER[b]);
-    }).forEach(function(tab){
+  // 组间顺序也跟桌面走：按「该组第一个页签在 .tabs 里的位置」排序，
+  // 而不是永远 看盘→选股→资金→分析→我的（用户复测指出与桌面不一致）
+  var tabOrderOf = function(t){ return TAB_ORDER[t] == null ? 99 : TAB_ORDER[t]; };
+  NAV_GROUPS.slice().map(function(g){
+    return {g: g, min: Math.min.apply(null, g.items.map(tabOrderOf))};
+  }).sort(function(a, b){ return a.min - b.min; }).forEach(function(x){
+    var g = x.g, its = [];
+    g.items.slice().sort(function(a, b){ return tabOrderOf(a) - tabOrderOf(b); }).forEach(function(tab){
       var b = document.querySelector('.tabs button[data-tab="' + tab + '"]');
       if(!b || b.style.display === 'none') return;
       its.push('<button class="nd-item" data-tab="' + tab + '">' + b.innerHTML + '</button>');
@@ -4009,8 +4060,13 @@ function setupNavDrawer(){
   if(extra.length){
     html += '<div class="nd-group-h"><span class="gl">🧩 其他</span></div>' + extra.join('');
   }
+  // 手机端「运行正常」徽标收进抽屉（头部一行放不下）：巡检入口不丢
+  html += '<div class="nd-group-h"><span class="gl">🔧 系统</span></div>' +
+          '<button class="nd-item" data-health="1">🩺 系统巡检</button>';
   list.innerHTML = html;
-  list.querySelectorAll('.nd-item').forEach(function(el){
+  var hb = list.querySelector('[data-health]');
+  if(hb) hb.onclick = function(){ closeNavDrawer(); if(typeof openHealthModal === 'function') openHealthModal(); };
+  list.querySelectorAll('.nd-item[data-tab]').forEach(function(el){
     el.onclick = function(){ switchTab(el.dataset.tab); closeNavDrawer(); };
   });
   function setExpanded(v){
@@ -5740,6 +5796,28 @@ function toggleTheme(){
      切换都要重新走一遍加载。现在改为「换 CSS 变量 + 用缓存的数据重画」。
      <head> 的 data-theme 已同步，且所有图表配色都走 ecv() 现读，所以颜色一定对。 */
   redrawChartsForTheme();
+  if(next === 'glass') glassPerfGuard();
+}
+
+/* 玻璃主题健康检查：实测 90 帧的均值帧率，低于 45fps 就自动降级（关背景模糊）。
+   只跑一次；用户手动切回玻璃也不再反复测（除非之前测出过低——保持降级状态）。 */
+function glassPerfGuard(){
+  var html = document.documentElement;
+  if(html.dataset.theme !== 'glass') return;
+  if(html.classList.contains('glass-lite') || html._glassProbed) return;
+  html._glassProbed = true;
+  var frames = 0, t0 = 0;
+  function tick(t){
+    if(!t0) t0 = t;
+    frames++;
+    if(t - t0 < 1200){ requestAnimationFrame(tick); return; }
+    var fps = frames / ((t - t0) / 1000);
+    if(fps < 45){
+      html.classList.add('glass-lite');
+      try{ console.info('[theme] 玻璃帧率 ' + fps.toFixed(1) + 'fps < 45，已自动降级（关闭背景模糊）'); }catch(e){}
+    }
+  }
+  requestAnimationFrame(tick);
 }
 /* 主题切换后的整页重绘。只动图表，DOM 与页面状态一律不碰——
    这正是当初选择 reload 想避免的损失。 */
@@ -6474,10 +6552,12 @@ function admApi(path, opt){
   });
 }
 
-/* 探测管理员身份，决定是否显示「后台管理」页签 */
+/* 探测管理员身份，决定是否显示「后台管理」页签。
+   复用 loadMe 的会话结果：以前这里自己再 fetch 一次 /api/auth/me，
+   首屏就会看到两次同样的请求（用户实测指出）。 */
 function probeAdmin(){
-  return fetch('/api/auth/me').then(function(r){ return r.json(); }).then(function(d){
-    if(!d.logged_in){ hideAdminTab(); return false; }
+  return loadMe().then(function(u){
+    if(!u){ hideAdminTab(); return false; }
     return api('/api/admin/whoami').then(function(w){
       if(w.is_admin){ showAdminTab(); return true; }
       hideAdminTab(); return false;
@@ -9120,7 +9200,7 @@ function scheduleNews(){
 }
 
 // ============ #100 连板梯队 + 情绪周期 ============
-var luState = { loaded: false, timer: null };
+var luState = { loaded: false, timer: null, poll: null, tick: null, waitStart: 0, polls: 0 };
 var thState = { loaded: false, timer: null };
 var PHASE_LABEL = {ice:"冰点", ignite:"启动", rally:"主升", climax:"高潮", ebb:"退潮", repair:"修复"};
 var PHASE_COLOR = {ice:"#3b82f6", ignite:"#22c55e", rally:"#ef4444", climax:"#b91c1c", ebb:"#f59e0b", repair:"#94a3b8"};
@@ -9554,6 +9634,32 @@ function loadReviewAi(){
   });
 }
 
+/* 历史复盘双口径：存档（当天固化快照）+ 按本地日线重算的对照值。
+   存档不改数字——AI 正文与那组数字配套，改了反而对不上；重算只作对照，
+   并标出供应商收盘后修订了多少。 */
+function rvRecompHTML(br, rc, brief){
+  br = br || {};
+  if(!rc || rc.up_limit == null){
+    return '<div class="rvrec">重算值：本地日线暂缺（该日未落库或数据源未就绪）</div>';
+  }
+  var bits = brief
+    ? '涨停 ' + rc.up_limit + ' / 跌停 ' + rc.down_limit + ' / 平盘 ' + rc.flat
+    : '涨停 ' + rc.up_limit + ' / 跌停 ' + rc.down_limit + ' / 平盘 ' + rc.flat +
+      ' · 涨跌 ' + rc.up + ':' + rc.down +
+      '（按本地日线收盘价 × 交易所涨停价，主板10%/双创20%/北交所30%）';
+  var diffs = [];
+  function d(k, name){
+    if(br[k] == null || br[k] == rc[k]) return;
+    var v = rc[k] - br[k];
+    diffs.push(name + ' ' + (v > 0 ? '+' : '') + v);
+  }
+  d('up_limit', '涨停'); d('down_limit', '跌停'); d('flat', '平盘');
+  var tail = diffs.length
+    ? '<b style="color:#c2410c">修订 ' + diffs.join('、') + '</b>'
+    : '<span style="color:var(--tx3)">与存档一致</span>';
+  return '<div class="rvrec">重算 ' + bits + ' · ' + tail + '</div>';
+}
+
 /* 历史复盘存档：每天收盘自动固化一份，这里列最近 N 天（点开看存档摘要） */
 function loadReviewHist(){
   var w = $('rvHistList');
@@ -9565,18 +9671,23 @@ function loadReviewHist(){
       w.innerHTML = '<div class="bbnote">还没有存档。每天收盘后 15:05 起自动固化一份，第二天就能在这里回看。</div>';
       return;
     }
-    var h = '<div class="bbgrp" style="grid-template-columns:1fr">';
+    var h = '<div class="bbnote" style="margin-bottom:8px">📌 存档是当天 15:05 固化的快照，' +
+      'AI 正文按那组数字生成，<b>保持原样不改</b>；每条下面一行的「重算」是按本地日线收盘价 × ' +
+      '交易所涨停价（主板10%/双创20%/北交所30%）重算的对照值，差额即供应商收盘后修订。</div>' +
+      '<div class="bbgrp" style="grid-template-columns:1fr">';
     items.forEach(function(x){
-      h += '<div class="bbdim" style="cursor:pointer" onclick="_rvOpenHist(\'' + x.date + '\',this)">' +
+      h += '<div class="bbdim rv2" style="cursor:pointer" onclick="_rvOpenHist(\'' + x.date + '\',this)">' +
         '<span class="nm">' + esc(x.date) +
         '</span><span class="st">涨停 ' + (x.up_limit != null ? x.up_limit : '—') +
         ' 家 · 情绪「' + esc(PHASE_LABEL[x.phase] || x.phase || '—') + '」' +
-        (x.has_ai ? ' · 含AI解读' : '') + ' ▾</span></div>';
+        (x.has_ai ? ' · 含AI解读' : '') + ' ▾</span>' +
+        rvRecompHTML(x.breadth || {up_limit: x.up_limit}, x.recomputed, true) +
+        '</div>';
     });
     w.innerHTML = h + '</div>';
     var detail = $('rvHistDetail');
     if(detail) detail.innerHTML = '';
-  }).catch(function(e){ w.innerHTML = '<div class="bbnote">存档读取失败：' + esc(e.message) + '</div>'; });
+  }).catch(function(e){ w.innerHTML = '<div class="bbnote">存档读取失败：' + esc(errText(e)) + '</div>'; });
 }
 
 /* 展开某天历史存档的完整报告（数据摘要 + 当天的 AI 解读）；再点一次收起 */
@@ -9598,10 +9709,12 @@ function _rvOpenHist(date, row){
         (x.change_pct > 0 ? '+' : '') + x.change_pct.toFixed(2) + '%</b>');
     });
     var br = d.breadth || {};
-    if(br.up != null) parts.push('涨跌 ' + br.up + ':' + br.down + '、涨停 ' + br.up_limit + '、跌停 ' + br.down_limit);
-    var ld = d.ladder || {};
+    if(br.up != null) parts.push('涨跌 ' + br.up + ':' + br.down + '、涨停 ' + br.up_limit + '、跌停 ' + br.down_limit);    var ld = d.ladder || {};
     if(ld.max_height != null) parts.push('最高 ' + ld.max_height + ' 板 · 情绪「' + esc(PHASE_LABEL[ld.phase] || ld.phase || '—') + '」');
     h += '<div class="bbdim"><span class="nm">当天行情</span><span class="st">' + parts.join('，') + '</span></div>';
+    // 双口径：存档是当天 15:05 的固化快照（AI 正文按它生成，不改）；下面一行是按
+    // 本地日线重算的对照值，供应商收盘后修订差额在末尾标出
+    h += rvRecompHTML(br, r.recomputed);
     (d.sectors && d.sectors.top || []).slice(0,4).forEach(function(x){
       h += '<div class="bbdim"><span class="nm">' + esc(x.name) + '</span><span class="st">' +
         '<b style="color:var(--up)">' + (x.chg > 0 ? '+' : '') + x.chg.toFixed(2) + '%</b>' +
@@ -9934,6 +10047,21 @@ function renderFearGreed(fg){
       esc(fg.error || '暂不可用') + '</span></div></div>';
   }
   var b = fg.band || {};
+  // 同屏唯一真源：恐贪自带 15 分钟缓存，宽度卡的数字更新；渲染时直接覆盖这两行，
+  // 不依赖「谁先渲染」（applyBreadthTruth 是另一道保险，后到的也会再改一次）
+  var t = window.BREADTH_TRUTH;
+  if(t && t.up != null && fg.items){
+    fg.items.forEach(function(it){
+      if(it.name === '市场宽度'){
+        var den = (t.up + t.down) || 0;
+        it.detail = '上涨 ' + t.up + ' 家 / 下跌 ' + t.down + ' 家，上涨占比 ' +
+          (den ? (t.up / den * 100).toFixed(1) : '—') + '%';
+      }
+      if(it.name === '涨跌停比' && t.up_limit != null){
+        it.detail = '涨停 ' + t.up_limit + ' / 跌停 ' + t.down_limit + '，对数映射 0-100';
+      }
+    });
+  }
   var h = '<div class="bbsec"><div class="bbh2">恐贪指数' +
     '<span class="sub">逆向情绪量表：分越高越贪婪（与左侧温度语义相反，并排看别混算）</span></div>';
   h += '<div class="bbhero">' +
@@ -9949,10 +10077,12 @@ function renderFearGreed(fg){
     '<span class="bbpin" style="left:calc(' + Number(fg.score) + '% - 1px)"></span></div>';
   h += '<div class="bbgrp" style="grid-template-columns:1fr">';
   (fg.items || []).forEach(function(x){
+    var fgk = x.name === '市场宽度' ? ' data-fgk="width"'
+            : x.name === '涨跌停比' ? ' data-fgk="limit"' : '';
     h += '<div class="bbdim" title="' + esc(x.hint || '') + '"><span class="nm">' + esc(x.name) +
       '</span><span class="sc">' + (x.score == null
         ? '<span style="color:var(--tx3)">缺数</span>' : Number(x.score).toFixed(1)) +
-      '</span><span class="st">' + esc(x.detail || '') + '</span></div>';
+      '</span><span class="st"' + fgk + '>' + esc(x.detail || '') + '</span></div>';
   });
   (fg.missing || []).forEach(function(m){
     h += '<div class="bbdim"><span class="nm" style="color:var(--tx3)">' + esc(m) +
@@ -11005,6 +11135,12 @@ function loadLimitup(){
       meta.textContent = (d.date || '') + ' · 非交易日';
       return;
     }
+    // 真·冷启动：没有当日数据，后台正在算 → 进度条 + 阶段 + 已等待秒数
+    if(d.computing && (!d.涨停 || !d.涨停.length)){
+      renderLuProgress(el, meta, d);
+      luPollOnce();
+      return;
+    }
     var ph = d.phase || '';
     var phTag = ph ? '<span class="ktag" style="color:' + (PHASE_COLOR[ph] || 'var(--tx3)') +
       ';border:1px solid ' + (PHASE_COLOR[ph] || 'var(--tx3)') + '">情绪·' + (PHASE_LABEL[ph] || ph) + '</span>' : '';
@@ -11012,10 +11148,16 @@ function loadLimitup(){
     var fbTag = d.fallback
       ? '<span class="ktag ktag-eod" title="今天是非交易日，展示最近一个交易日的收盘数据">非交易日 · 最近交易日 ' + esc(d.date || '') + '</span> '
       : '';
-    meta.innerHTML = fbTag + (d.fallback ? '' : esc(d.date || '') + ' · ') + '涨停 ' + (d.涨停 || []).length + ' 只 · 最高 ' +
+    // SWR：返回的是旧数据、后台正在重算 → 标出数据时间，别让人以为是刚算的
+    var staleTag = '';
+    if(d.stale && d.cached_at){
+      staleTag = '<span class="ktag ktag-eod" title="正在后台重算，完成后自动更新">数据时间 ' +
+        ts2str(d.cached_at) + '（北京时间）· 刷新中…</span> ';
+    }
+    meta.innerHTML = fbTag + staleTag + (d.fallback ? '' : esc(d.date || '') + ' · ') +
+      '涨停 ' + (d.涨停 || []).length + ' 只 · 最高 ' +
       (d.max_height || 0) + ' 板 · 连板率 ' + (d.rate != null ? (d.rate * 100).toFixed(1) + '%' : '—') +
-      ' ' + phTag + (d.computing ? ' <span class="ktag ktag-live">连板天数计算中…</span>' : '') +
-      ' ' + freshBadge();
+      ' ' + phTag + ' ' + freshBadge();
     if(!d.涨停 || !d.涨停.length){
       el.innerHTML = '<div class="innote">今日无涨停（或行情快照暂未就绪，稍后刷新）。</div>';
       return;
@@ -11038,8 +11180,58 @@ function loadLimitup(){
       h += '</div></div>';
     });
     el.innerHTML = h;
-    scheduleLimitup();
+    // 数据已出但后台还在重算（盘中/收盘后修订）→ 继续短轮询，拿到新数据即停
+    if(d.computing || d.stale){ luPollOnce(); }
+    else { luStopPoll(); luState.polls = 0; luState.waitStart = 0; scheduleLimitup(); }
   }).catch(function(e){ die(el, '连板加载失败：' + errText(e)); });
+}
+
+/* 连板进度条：阶段文案 + 已完成只数 + 已等待秒数（秒表每秒走，不等接口） */
+function renderLuProgress(el, meta, d){
+  var p = d.progress || {};
+  if(!luState.waitStart) luState.waitStart = Date.now();
+  var phase = p.phase || '准备中';
+  var sub = (p.total ? '（' + (p.done || 0) + '/' + p.total + ' 只）' : '');
+  meta.innerHTML = '<span class="ktag ktag-live">连板数据计算中</span> 数据日 ' + esc(d.date || '') +
+    (p.waited ? ' · 已等待 ' + Math.round(p.waited) + 's' : '');
+  if(el.dataset.luprog !== phase){
+    el.dataset.luprog = phase;
+    el.innerHTML = '<div class="load"><div class="ldhead"><span class="spin"></span>' +
+      '<span class="ldtxt" id="luPhase">' + esc(phase) + sub + '</span>' +
+      '<span class="ldsec" id="luSec">0s</span></div>' +
+      '<div class="skel"><i></i><i></i><i></i></div>' +
+      '<div class="ldtip">首次计算要拉全市场行情快照 + 逐只 K 线，约 30~40 秒；' +
+      '算完自动显示，不用手动刷新。收盘后会自动预热，之后打开即为现成数据。</div></div>';
+  } else {
+    var ph = $('luPhase'); if(ph) ph.textContent = phase + sub;
+  }
+  if(!luState.tick){
+    luState.tick = setInterval(function(){
+      var s = $('luSec');
+      if(!s){ clearInterval(luState.tick); luState.tick = null; return; }
+      s.textContent = Math.floor((Date.now() - luState.waitStart) / 1000) + 's';
+    }, 1000);
+  }
+}
+function luStopPoll(){
+  if(luState.poll){ clearTimeout(luState.poll); luState.poll = null; }
+  if(luState.tick){ clearInterval(luState.tick); luState.tick = null; }
+}
+/* 计算中的短轮询：3s 一次，最多 120 次（6 分钟），离开页面即停 */
+function luPollOnce(){
+  if(luState.poll) return;
+  luState.polls = (luState.polls || 0) + 1;
+  if(luState.polls > 120){
+    var el = $('luBody');
+    if(el) die(el, '连板计算超时（已等待 6 分钟），请稍后重试或查看服务日志');
+    return;
+  }
+  luState.poll = setTimeout(function(){
+    luState.poll = null;
+    var t = $('tab-limitup');
+    if(!t || !t.classList.contains('on')){ luStopPoll(); return; }
+    loadLimitup();
+  }, 3000);
 }
 function scheduleLimitup(){
   if(luState.timer) clearTimeout(luState.timer);
@@ -11380,9 +11572,12 @@ function loadNationalTeam(force){
   var el = $('ntBody');
   if(!el || ntState.busy) return;
   ntState.busy = true;
-  el.innerHTML = '<div class="load"><span class="spin"></span>加载国家队申赎数据…（首次约 10 秒）</div>';
+  // 与其它慢接口同标准（P1-10）：骨架屏 + 已等待秒数 + 阶段文案。
+  // 实测首屏 5~12s（官方份额缓存 + akshare 增量），只转圈不报进度会让人以为卡死。
+  loading(el, '读取国家队份额缓存与净值序列（首次约 10 秒）');
   api('/api/national_team/board' + (force ? '?force=true' : ''))
     .then(function(d){
+      if(el._ldT){ clearInterval(el._ldT); el._ldT = null; }
       ntState.busy = false; ntState.loaded = true; ntState.data = d;
       if(!d.ok){ el.innerHTML = '<div class="bbnote">加载失败：' + esc(d.error || '未知错误') + '</div>'; return; }
       renderNationalTeam(d);
@@ -11394,7 +11589,11 @@ function loadNationalTeam(force){
           ' · <b>手动</b>：点「刷新数据」立即补 · ' + esc(st.publish_lag || '');
       }).catch(function(){});
     })
-    .catch(function(e){ ntState.busy = false; el.innerHTML = '<div class="bbnote">加载失败：' + esc(String(e)) + '</div>'; });
+    .catch(function(e){
+      if(el._ldT){ clearInterval(el._ldT); el._ldT = null; }
+      ntState.busy = false;
+      el.innerHTML = '<div class="bbnote">加载失败：' + esc(errText(e)) + '</div>';
+    });
 }
 
 function renderNationalTeam(d){
@@ -12719,6 +12918,33 @@ function applyBreadthTruth(){
   if(f) f.textContent = '平盘 ' + (t.flat || 0) + ' · 停牌 ' + (t.suspend || 0);
   set('tempLimUpVal', t.up_limit || 0);
   set('tempLimDownVal', t.down_limit || 0);
+  // 恐贪子项（牛熊速查页）用的是后端 15 分钟缓存的快照，数字可能比宽度卡旧；
+  // 同屏必须只有一套数字，所以宽度卡一到就把这两行改写成本屏真源。
+  var w = document.querySelector('[data-fgk="width"]');
+  if(w && t.up != null){
+    var den = (t.up + t.down) || 0;
+    w.textContent = '上涨 ' + t.up + ' 家 / 下跌 ' + t.down + ' 家，上涨占比 ' +
+      (den ? (t.up / den * 100).toFixed(1) : '—') + '%';
+  }
+  var l = document.querySelector('[data-fgk="limit"]');
+  if(l && t.up_limit != null){
+    l.textContent = '涨停 ' + t.up_limit + ' / 跌停 ' + t.down_limit + '，对数映射 0-100';
+  }
+  // 涨跌分布条：温度卡先渲染时用的是 changedist，宽度卡到了要按同一套数字重算
+  // 宽度与标签（只改颜色条不改数字，就是用户看到的「主卡 2480 / 分布条 2479」）。
+  var du = $('distUp'), df = $('distFlat'), dd = $('distDown');
+  if(du && t.up != null){
+    var tot = (t.up || 0) + (t.down || 0) + (t.flat || 0);
+    if(tot > 0){
+      var setSeg = function(el, v){
+        if(!el) return;
+        var pct = v / tot * 100;
+        el.style.width = pct + '%';
+        el.textContent = pct >= 8 ? v : '';
+      };
+      setSeg(du, t.up || 0); setSeg(df, t.flat || 0); setSeg(dd, t.down || 0);
+    }
+  }
 }
 
 function loadMarketTemp(){
@@ -12745,7 +12971,11 @@ function loadMarketTemp(){
     var eod = ov.adj_score || 0;
     var score = live ? rts.score : eod;
     var scoreColor = score >= 55 ? UP : (score <= 40 ? DOWN : FLAT);
-    var upRatio = cd.up_ratio || 0;
+    // 涨跌家数唯一真源（含宽度卡未就绪时回落到 changedist）
+    var bt = breadthTruth(cd);
+    var upRatio = bt.up != null && (bt.up + bt.down) > 0
+      ? +(bt.up / (bt.up + bt.down) * 100).toFixed(1)
+      : (cd.up_ratio || 0);
     var sentiment = upRatio >= 65 ? '情绪偏高' : (upRatio <= 35 ? '情绪偏冷' : '情绪中性');
     // changedist KPI 的统一时效标签：与评分卡同窗口；非窗口时段是上一交易
     // 日快照，标「盘后」而非「实时」，避免周末看到「实时」的旧数据。
@@ -12756,7 +12986,6 @@ function loadMarketTemp(){
     var h = '<div class="tempgrid">';
     // P0-4①：涨跌家数 / 涨停跌停只保留一个真源（宽度卡的实时快照或 T-1 日线），
     // 温度卡不再直接用 market_overview 自带的 changedist，避免同屏两个数字。
-    var bt = breadthTruth(cd);
     var scoreTag = live ? kpiTag : eodTag;
     var scoreSub = live
       ? ('收盘 ' + eod.toFixed(1) + (ov.date ? '（' + ov.date + '）' : '') + ' · 满分 60')
@@ -12783,14 +13012,16 @@ function loadMarketTemp(){
     h += '<div id="phaseBlock"></div>';
 
     // 涨跌分布条
-    var total = (cd.up||0) + (cd.down||0) + (cd.flat||0);
+    // 涨跌分布条：同样只认 breadthTruth（P0-4① 遗留：这里原来还用 cd，导致
+    // 主卡 2480、分布条 2479 并存）
+    var total = (bt.up || 0) + (bt.down || 0) + (bt.flat || 0);
     if(total > 0){
-      var pu = (cd.up/total*100), pd = (cd.down/total*100), pf = (cd.flat/total*100);
+      var pu = (bt.up/total*100), pd = (bt.down/total*100), pf = (bt.flat/total*100);
       h += '<div style="margin-top:14px"><div style="font-size:12px;color:var(--tx3);display:flex;align-items:center;gap:6px">涨跌家数分布 ' + kpiTag + '</div>' +
            '<div class="distbar">' +
-           (pu>0?'<div style="width:'+pu+'%;background:var(--up)">'+(pu>=8?cd.up:'')+'</div>':'') +
-           (pf>0?'<div style="width:'+pf+'%;background:var(--line)">'+(pf>=8?cd.flat:'')+'</div>':'') +
-           (pd>0?'<div style="width:'+pd+'%;background:var(--down)">'+(pd>=8?cd.down:'')+'</div>':'') +
+           (pu>0?'<div id="distUp" style="width:'+pu+'%;background:var(--up)">'+(pu>=8?bt.up:'')+'</div>':'') +
+           (pf>0?'<div id="distFlat" style="width:'+pf+'%;background:var(--line)">'+(pf>=8?bt.flat:'')+'</div>':'') +
+           (pd>0?'<div id="distDown" style="width:'+pd+'%;background:var(--down)">'+(pd>=8?bt.down:'')+'</div>':'') +
            '</div></div>';
     }
 
@@ -15693,8 +15924,13 @@ function renderUserArea(){
   if(typeof probeAdmin === 'function') probeAdmin();
 }
 
-function loadMe(){
-  return fetch('/api/auth/me').then(function(r){ return r.json(); })
+/* 会话单飞：首屏多个模块（门控、管理员探测、虚拟盘、告警）同时要「我是谁」，
+   以前各发一次 /api/auth/me。现在只保留一个在飞的请求，其余等它。 */
+var _meInflight = null;
+function loadMe(force){
+  if(authState.loaded && !force) return Promise.resolve(authState.user);
+  if(_meInflight) return _meInflight;
+  _meInflight = fetch('/api/auth/me').then(function(r){ return r.json(); })
     .then(function(d){
       authState.user = d.user || null;
       authState.loaded = true;
@@ -15705,7 +15941,9 @@ function loadMe(){
       authState.user = null; authState.loaded = true; renderUserArea();
       try{ applyScreenLocks(); }catch(e){}
       return null;
-    });
+    }).then(function(u){ _meInflight = null; return u; },
+            function(e){ _meInflight = null; throw e; });
+  return _meInflight;
 }
 
 /* ---- 弹层 ---- */
@@ -15834,6 +16072,8 @@ function afterLogin(){
   }
   ready(function(){
     renderThemeBtn();
+    // 上次停在玻璃主题：首屏渲染完先测一次真实帧率（低了自动降级）
+    if(document.documentElement.dataset.theme === 'glass') setTimeout(glassPerfGuard, 1800);
     var tb = $('themeBtn');
     if(tb) tb.onclick = toggleTheme;
     var lg = $('uLogin');

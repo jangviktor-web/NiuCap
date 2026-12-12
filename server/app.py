@@ -255,9 +255,27 @@ def startup():
                 print(f"[national_team] 刷新失败（下一轮再试）：{e}")
             time.sleep(600)
 
+    def _limitup_loop():
+        """连板数据预热：收盘后（>=15:10）或非交易日把当日梯队算好落盘。
+
+        为什么必须定时预热：冷启动 40s（全市场快照 22s + 逐只 K 线 17s），
+        不能让用户白天第一次点开连板页时等这 40s。预热挪到无人访问的时段，
+        用户拿到的就是磁盘里现成的结果（SWR 秒开）。
+        """
+        time.sleep(5)                       # 等 store/配置就绪即可，行情池由后台线程自己拉
+        while True:
+            try:
+                import limitup as _lp
+                if _lp.warm_up_if_due():
+                    print("[limitup] 收盘预热已触发（后台计算连板）")
+            except Exception as e:
+                print(f"[limitup] 预热失败（下一轮再试）：{e}")
+            time.sleep(300)
+
     threading.Thread(target=_warm_review, daemon=True).start()
     threading.Thread(target=_etf_flow_loop, daemon=True).start()
     threading.Thread(target=_national_team_loop, daemon=True).start()
+    threading.Thread(target=_limitup_loop, daemon=True).start()
     try:
         # 注入「代码 → 中文简称」解析器，供加自选时补全名称
         store.set_name_resolver(_resolve_name)
@@ -3108,13 +3126,49 @@ def api_market_phase():
 
 @app.get("/api/limitup")
 def api_limitup(limit: int = Query(200, ge=1, le=500)):
-    """连板梯队：今日涨停 + 连板天数分组 + 连板率 + 6 阶段情绪周期。"""
+    """连板梯队：今日涨停 + 连板天数分组 + 连板率 + 6 阶段情绪周期。
+
+    2026-12-12 改造（用户实测冷启动 43s 白等）：
+      实测冷启动 = 拉全市场快照 22s + 逐只算连板 17s。接口不再同步等这两步：
+      · 有缓存 → 立即返回（stale 时标注数据时间并在后台刷新）——SWR；
+      · 无缓存但磁盘有上次结果 → 先返回上次结果并标 stale，后台重算；
+      · 真·冷启动 → 立即返回 computing + progress（阶段/已等待秒数），前端轮询。
+    """
     import sqlite3
 
+    target = lp.target_date()
+    prog = lp.progress()
+    cached = lp.get_cached(target)
+    rows, _updated = MARKET.get()
+
+    def _trigger():
+        # rows 拉取也放进后台线程，接口不被 22s 阻塞
+        lp.compute_async(lambda: MARKET.ensure(), limit, target)
+
+    # ① 没有当日连板缓存 / 行情快照还没起来 → 先用上次存盘的结果秒开
+    if not cached or not rows:
+        old = lp.ladder_cache(target)
+        _trigger()
+        if old and old.get("data"):
+            data = dict(old["data"])
+            data["ok"] = True
+            data["stale"] = True
+            data["cached_at"] = old.get("ts")
+            data["cache_age_sec"] = int(time.time() - float(old.get("ts") or 0))
+            data["computing"] = True
+            data["progress"] = lp.progress()
+            return data
+        today = datetime.now().date().isoformat()
+        return {"ok": True, "date": target, "trading_day": True,
+                "涨停": [], "ladder": {}, "rate": None, "max_height": 0,
+                "computing": True, "progress": lp.progress(), "phase": None,
+                "fallback": target != today,
+                "fallback_from": today if target != today else None}
+
+    # ② 有缓存 → 正常渲染，必要时后台刷新
+    stale = lp.is_stale(cached, target)
+    data = lp.build_ladder(rows, limit=limit, board_cache=cached, background=True)
     try:
-        rows = MARKET.ensure()
-        cached = lp.ensure_cached(rows, limit)  # 首跑同步算(~9s)，之后走缓存
-        data = lp.build_ladder(rows, limit=limit, board_cache=cached, background=False)
         # 注入 #95 市场情绪周期（6 阶段 + 主线），不重造
         conn = sqlite3.connect(store.DB_PATH, timeout=15.0)
         try:
@@ -3123,9 +3177,19 @@ def api_limitup(limit: int = Query(200, ge=1, le=500)):
             conn.close()
         data["phase"] = ph.get("phase")
         data["phase_ready"] = bool(ph.get("ready"))
-        return data
-    except Exception as e:
-        return {"ok": False, "error": f"{type(e).__name__}: {e}"}
+    except Exception:
+        pass
+    data["ok"] = True
+    data["stale"] = stale
+    data["cached_at"] = cached.get("ts")
+    data["cache_age_sec"] = int(time.time() - float(cached.get("ts") or 0))
+    data["computing"] = bool(prog.get("running"))
+    data["progress"] = prog
+    if stale:
+        _trigger()
+    else:
+        lp.save_ladder_response(data)
+    return data
 
 
 @app.get("/api/theme")
@@ -3296,15 +3360,32 @@ def api_review_analyze():
 
 @app.get("/api/review/history")
 def api_review_history(n: int = Query(10, ge=1, le=60), date: str = Query(None)):
-    """历史复盘存档：给 date 回某天完整记录（数据+AI），否则回最近 n 天摘要（倒序）。"""
+    """历史复盘存档：给 date 回某天完整记录（数据+AI），否则回最近 n 天摘要（倒序）。
+
+    2026-12-12：每条附 recomputed（按本地日线重算的涨跌家数）。存档数字保持
+    原样不动——AI 正文与那组数字配套，改了反而对不上；重算值只作对照并标注
+    供应商收盘后修订。
+    """
     import review
     if date:
         rec = review.daily_record(date)
         if not rec:
             raise HTTPException(404, f"{date} 没有固化存档（存档每天收盘后自动生成）")
+        try:
+            rc = review.recompute_breadth([date]).get(date) or {}
+        except Exception as e:
+            print(f"[review] 重算 {date} 失败：{e}")
+            rc = {}
         return {"ok": True, "date": rec.get("date"), "at": rec.get("at"),
-                "data": rec.get("data"), "ai": rec.get("ai")}
-    return {"items": review.daily_history(n)}
+                "data": rec.get("data"), "ai": rec.get("ai"), "recomputed": rc}
+    items = review.daily_history(n)
+    try:
+        rc = review.recompute_breadth([x.get("date") for x in items])
+        for x in items:
+            x["recomputed"] = rc.get(x.get("date")) or {}
+    except Exception as e:
+        print(f"[review] 历史重算失败（列表照常返回）：{e}")
+    return {"items": items}
 
 
 @app.get("/api/margin")

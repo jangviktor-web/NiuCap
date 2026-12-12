@@ -14,6 +14,8 @@
 
 财经日历/周末事件不做——面板无现成源，等真实需求再说。
 """
+import json
+import os
 import time
 from typing import Any, Dict, List, Optional
 
@@ -636,6 +638,10 @@ def capture(d: Optional[Dict[str, Any]] = None, ai: Optional[Dict[str, Any]] = N
             pass                      # AI 失败不阻断固化，事后 /analyze 可补
     rec["at"] = int(time.time())
     _save_daily(lst)
+    try:
+        _note_vendor(today, (rec.get("data") or {}).get("breadth") or {})
+    except Exception:
+        pass
     return rec
 
 
@@ -645,8 +651,127 @@ def daily_history(n: int = 10) -> List[Dict[str, Any]]:
              "at": x.get("at"),
              "has_ai": bool(x.get("ai")),
              "phase": ((x.get("data") or {}).get("ladder") or {}).get("phase"),
-             "up_limit": ((x.get("data") or {}).get("breadth") or {}).get("up_limit")}
+             "up_limit": ((x.get("data") or {}).get("breadth") or {}).get("up_limit"),
+             # 存档的三个口径数字，供前端与「重算值」并列对照
+             "breadth": {k: ((x.get("data") or {}).get("breadth") or {}).get(k)
+                         for k in ("up", "down", "flat", "up_limit", "down_limit")}}
             for x in _load_daily()[-n:]][::-1]
+
+
+# ---------------------------------------------------------------- 历史口径重算
+# 为什么要有「重算值」：存档是当天 15:05 固化的快照，供应商收盘后还会修订
+# （典型：12-11 存档平盘 180，次日同口径只有 176）。存档不能改——AI 正文与
+# 那组数字配套生成，改数字会让正文更对不上，也毁掉可审计性。所以并列展示：
+# 存档保持原样，旁边给一行「按本地日线重算」的对照值，注明修订来源。
+#
+# 重算口径：本地 daily_bars 的收盘价 vs 交易所涨停价（round(昨收×(1±限幅),2)，
+# 主板 10% / 双创 20% / 北交所 30%）。实测 12-11 复现出「涨停 61 / 跌停 12」，
+# 与存档完全一致；平盘算 176，正是供应商修订后的值。
+_RECOMP_CACHE: Dict[str, Any] = {}
+
+# 供应商（腾讯自选股/交易所）盘后修订过的当日口径，按数据日留档。
+# 本地日线能复现「涨停 61 / 跌停 12」，但供应商最新修订是「跌停 11」；
+# 历史复盘要跟当日页同一口径，所以这里按日缓存供应商值，有则优先用。
+_VENDOR_PATH = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                            "data", "breadth_vendor.json")
+
+
+def _vendor_all() -> Dict[str, Any]:
+    try:
+        with open(_VENDOR_PATH, encoding="utf-8") as f:
+            return json.load(f) or {}
+    except Exception:
+        return {}
+
+
+def _note_vendor(date: str, br: Dict[str, Any]) -> None:
+    if not date or not br or br.get("down_limit") is None:
+        return
+    m = _vendor_all()
+    cur = {"up": br.get("up"), "down": br.get("down"), "flat": br.get("flat"),
+           "up_limit": br.get("up_limit"), "down_limit": br.get("down_limit"),
+           "at": int(time.time())}
+    if m.get(date) == cur:
+        return
+    m[date] = cur
+    try:
+        tmp = _VENDOR_PATH + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(m, f, ensure_ascii=False, separators=(",", ":"))
+        os.replace(tmp, _VENDOR_PATH)
+    except Exception:
+        pass
+
+
+def _limit_pct_rd(code: str) -> float:
+    c = code.replace("sh", "").replace("sz", "").replace("bj", "")
+    if code.startswith("bj"):
+        return 30.0
+    if c.startswith(("300", "301", "302", "688", "689")):
+        return 20.0
+    return 10.0
+
+
+def _r2(x: float) -> float:
+    from decimal import Decimal, ROUND_HALF_UP
+    return float(Decimal(str(x)).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP))
+
+
+def recompute_breadth(dates: List[str]) -> Dict[str, Dict[str, Any]]:
+    """用本地日线重算若干交易日的涨跌家数（一次 SQL，结果进程内缓存）。"""
+    import datetime as _dt
+    import sqlite3
+    import store
+
+    want = [d for d in dict.fromkeys(dates or []) if d and d not in _RECOMP_CACHE]
+    if want:
+        try:
+            start = (min(_dt.date.fromisoformat(d) for d in want) -
+                     _dt.timedelta(days=25)).isoformat()
+            end = max(want)
+            ph = ",".join("?" * len(want))
+            sql = ("WITH x AS (SELECT code, date, close, "
+                   "LAG(close) OVER (PARTITION BY code ORDER BY date) AS prev "
+                   "FROM daily_bars WHERE date >= ? AND date <= ?) "
+                   "SELECT date, code, close, prev FROM x "
+                   "WHERE date IN (%s) AND prev > 0 AND close > 0" % ph)
+            conn = sqlite3.connect(store.DB_PATH, timeout=25.0)
+            try:
+                rows = conn.execute(sql, [start, end] + want).fetchall()
+            finally:
+                conn.close()
+            acc: Dict[str, Dict[str, int]] = {}
+            for d, code, close, prev in rows:
+                a = acc.setdefault(d, {"up": 0, "down": 0, "flat": 0,
+                                       "up_limit": 0, "down_limit": 0, "total": 0})
+                a["total"] += 1
+                L = _limit_pct_rd(code)
+                if abs(close - _r2(prev * (1 + L / 100.0))) < 0.005:
+                    a["up_limit"] += 1
+                if abs(close - _r2(prev * (1 - L / 100.0))) < 0.005:
+                    a["down_limit"] += 1
+                if close > prev:
+                    a["up"] += 1
+                elif close < prev:
+                    a["down"] += 1
+                else:
+                    a["flat"] += 1
+            vend = _vendor_all()
+            for d in want:
+                base = acc.get(d) or {}
+                v = vend.get(d)
+                if base and isinstance(v, dict) and v.get("down_limit") is not None:
+                    base = dict(base)
+                    for k in ("up", "down", "flat", "up_limit", "down_limit"):
+                        if v.get(k) is not None:
+                            base[k] = v[k]
+                    base["vendor"] = True
+                _RECOMP_CACHE[d] = base
+        except Exception as e:                  # noqa: BLE001
+            print(f"[review] 历史口径重算失败（不影响存档展示）：{type(e).__name__}: {e}")
+            for d in want:
+                _RECOMP_CACHE.setdefault(d, {})
+    return {d: _RECOMP_CACHE.get(d) or {} for d in dates or []}
 
 
 def selfcheck() -> int:

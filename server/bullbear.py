@@ -351,6 +351,9 @@ def fear_greed(force: bool = False) -> Dict[str, Any]:
         "name": "市场宽度", "score": round(float(ur), 1) if ur else None,
         "detail": (f"上涨 {cd.get('up', '—')} 家 / 下跌 {cd.get('down', '—')} 家，"
                    f"上涨占比 {ur}%" if ur else "快照未返回"),
+        # 结构化数字：恐贪有自己的 15 分钟缓存，数字可能比同屏温度卡旧；
+        # 前端用 BREADTH_TRUTH（同屏唯一真源）覆盖 detail，避免 2479/2480 并存
+        "nums": {"up": cd.get("up"), "down": cd.get("down")},
         "hint": "上涨占比直接当分（无历史，不做分位）",
     })
     ls = _fg_limit_score(cd.get("up_limit"), cd.get("down_limit"))
@@ -358,6 +361,7 @@ def fear_greed(force: bool = False) -> Dict[str, Any]:
         "name": "涨跌停比", "score": round(ls, 1) if ls is not None else None,
         "detail": (f"涨停 {cd.get('up_limit', '—')} / 跌停 {cd.get('down_limit', '—')}，"
                    "对数映射 0-100" if ls is not None else "快照未返回"),
+        "nums": {"up_limit": cd.get("up_limit"), "down_limit": cd.get("down_limit")},
         "hint": "r=0.2 → 0 分，r=5 → 100 分（无历史，绝对阈值）",
     })
 
