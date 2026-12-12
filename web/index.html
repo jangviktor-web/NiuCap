@@ -1846,8 +1846,9 @@ body.side-mini #sideToggle{width:44px;height:44px;border-color:transparent;backg
   background:none;color:var(--tx3);font-family:inherit;font-size:12px;font-weight:700;letter-spacing:.4px;
   cursor:pointer;text-align:left;transition:.15s}
 .snav-ghead:hover{background:var(--bg2);color:var(--tx2)}
+.snav-g.has-on > .snav-ghead{color:var(--accent)}
 .snav-ghead .g-ico{width:20px;height:20px;display:inline-flex;align-items:center;justify-content:center;flex:none}
-.snav-ghead .g-ico svg{width:17px;height:17px}
+.snav-ghead .g-ico svg{width:18px;height:18px}
 .snav-ghead .g-label{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .snav-ghead .g-cnt{font-size:10.5px;font-weight:700;color:var(--tx3);background:var(--bg2);
   border:1px solid var(--line);border-radius:999px;padding:0 6px;line-height:17px;min-width:19px;text-align:center}
@@ -1874,11 +1875,12 @@ body.side-mini .snav-ghead{justify-content:center;padding:0;width:48px;height:48
 body.side-mini .snav-ghead .g-label,
 body.side-mini .snav-ghead .g-cnt,
 body.side-mini .snav-ghead .g-chev{display:none}
-body.side-mini .snav-ghead .g-ico{width:22px;height:22px}
-body.side-mini .snav-ghead .g-ico svg{width:20px;height:20px}
+body.side-mini .snav-ghead .g-ico{width:24px;height:24px}
+body.side-mini .snav-ghead .g-ico svg{width:22px;height:22px}
 body.side-mini .snav-items{display:none}
 body.side-mini .snav-g:hover .snav-ghead,
 body.side-mini .snav-g.fly-open .snav-ghead{background:var(--bg2);color:var(--accent)}
+body.side-mini .snav-g.has-on .snav-ghead{background:var(--grad-soft);color:var(--accent)}
 body.side-mini .snav-g:hover .snav-fly,
 body.side-mini .snav-g.fly-open .snav-fly{display:block}
 body.side-mini .snav-fly{position:absolute;left:calc(100% + 10px);top:-6px;min-width:196px;
