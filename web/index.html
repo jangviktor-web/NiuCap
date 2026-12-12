@@ -10051,6 +10051,11 @@ function renderFearGreed(fg){
   // 同屏唯一真源：恐贪自带 15 分钟缓存，宽度卡的数字更新；渲染时直接覆盖这两行，
   // 不依赖「谁先渲染」（applyBreadthTruth 是另一道保险，后到的也会再改一次）
   var t = window.BREADTH_TRUTH;
+  if(!t && fg.items){
+    fg.items.forEach(function(it){
+      if(it.name === '市场宽度' || it.name === '涨跌停比') it.detail = '加载中…（等宽度卡真源）';
+    });
+  }
   if(t && t.up != null && fg.items){
     fg.items.forEach(function(it){
       if(it.name === '市场宽度'){
@@ -12904,11 +12909,10 @@ function fmtYi(v){
    宽度卡先算出「今日实时快照」或「T-1 收盘日线」后写入 window.BREADTH_TRUTH；
    温度卡只读这里。谁先到都不会出现同屏两套数字。 */
 function breadthTruth(cd){
-  var t = window.BREADTH_TRUTH;
-  if(t) return t;
-  cd = cd || {};
-  return {up:cd.up||0, down:cd.down||0, flat:cd.flat||0, suspend:cd.suspend||0,
-          up_limit:cd.up_limit||0, down_limit:cd.down_limit||0};
+  /* 只认真源。宽度卡没到之前返回 null —— 调用方必须显示「加载中/—」，
+     绝不能再回落到 market_overview 的旧 changedist（用户实测首屏看到
+     跌 2479/平 180/跌停 12 就是这条回落造成的）。 */
+  return window.BREADTH_TRUTH || null;
 }
 function applyBreadthTruth(){
   var t = window.BREADTH_TRUTH; if(!t) return;
@@ -12917,6 +12921,13 @@ function applyBreadthTruth(){
   set('tempDownVal', t.down || 0);
   var f = $('tempFlatTxt');
   if(f) f.textContent = '平盘 ' + (t.flat || 0) + ' · 停牌 ' + (t.suspend || 0);
+  var st = $('tempSentTxt');
+  if(st && t.up != null){
+    var den = (t.up + t.down) || 0;
+    var ur = den ? +(t.up / den * 100).toFixed(1) : 0;
+    st.textContent = (ur >= 65 ? '情绪偏高' : (ur <= 35 ? '情绪偏冷' : '情绪中性')) +
+      '（上涨占比 ' + ur + '%）';
+  }
   set('tempLimUpVal', t.up_limit || 0);
   set('tempLimDownVal', t.down_limit || 0);
   // 恐贪子项（牛熊速查页）用的是后端 15 分钟缓存的快照，数字可能比宽度卡旧；
@@ -12934,6 +12945,21 @@ function applyBreadthTruth(){
   // 涨跌分布条：温度卡先渲染时用的是 changedist，宽度卡到了要按同一套数字重算
   // 宽度与标签（只改颜色条不改数字，就是用户看到的「主卡 2480 / 分布条 2479」）。
   var du = $('distUp'), df = $('distFlat'), dd = $('distDown');
+  // 温度卡先渲染时真源未到 → 只画了占位条（distPh）。真源一到必须补建，
+  // 否则要等 60s 定时刷新才有分布条（实测首屏就是这样丢条的）。
+  var ph = $('distPh');
+  if(!du && ph && t.up != null){
+    var tot0 = (t.up || 0) + (t.down || 0) + (t.flat || 0);
+    if(tot0 > 0){
+      var p1 = t.up / tot0 * 100, p2 = t.flat / tot0 * 100, p3 = t.down / tot0 * 100;
+      ph.outerHTML = '<div class="distbar">' +
+        '<div id="distUp" style="width:' + p1 + '%;background:var(--up)">' + (p1 >= 8 ? t.up : '') + '</div>' +
+        '<div id="distFlat" style="width:' + p2 + '%;background:var(--line)">' + (p2 >= 8 ? t.flat : '') + '</div>' +
+        '<div id="distDown" style="width:' + p3 + '%;background:var(--down)">' + (p3 >= 8 ? t.down : '') + '</div>' +
+        '</div>';
+      du = $('distUp'); df = $('distFlat'); dd = $('distDown');
+    }
+  }
   if(du && t.up != null){
     var tot = (t.up || 0) + (t.down || 0) + (t.flat || 0);
     if(tot > 0){
@@ -12974,10 +13000,12 @@ function loadMarketTemp(){
     var scoreColor = score >= 55 ? UP : (score <= 40 ? DOWN : FLAT);
     // 涨跌家数唯一真源（含宽度卡未就绪时回落到 changedist）
     var bt = breadthTruth(cd);
-    var upRatio = bt.up != null && (bt.up + bt.down) > 0
+    var pend = !bt;                     // 宽度真源未到：五个数字一律占位
+    var upRatio = (!pend && bt.up != null && (bt.up + bt.down) > 0)
       ? +(bt.up / (bt.up + bt.down) * 100).toFixed(1)
-      : (cd.up_ratio || 0);
-    var sentiment = upRatio >= 65 ? '情绪偏高' : (upRatio <= 35 ? '情绪偏冷' : '情绪中性');
+      : (pend ? null : (cd.up_ratio || 0));
+    var sentiment = pend ? '涨跌家数加载中…'
+      : (upRatio >= 65 ? '情绪偏高' : (upRatio <= 35 ? '情绪偏冷' : '情绪中性'));
     // changedist KPI 的统一时效标签：与评分卡同窗口；非窗口时段是上一交易
     // 日快照，标「盘后」而非「实时」，避免周末看到「实时」的旧数据。
     var kpiTag = (window.mktLiveTag && window.mktLiveTag())
@@ -12998,11 +13026,13 @@ function loadMarketTemp(){
     h += '<div class="tempkpi" title="' + scoreTitle + '"><div class="k">市场综合评分 ' + scoreTag + '</div><div class="v ' + scoreColor + '">' +
          score.toFixed(1) + '</div><div class="s">' + scoreSub + '</div></div>';
     h += '<div class="tempkpi"><div class="k">上涨 / 下跌 ' + kpiTag + '</div><div class="v"><span class="' + UP + '" id="tempUpVal">' +
-         (bt.up||0) + '</span> <span style="color:var(--tx3);font-size:15px">/</span> <span class="' + DOWN + '" id="tempDownVal">' +
-         (bt.down||0) + '</span></div><div class="s" id="tempFlatTxt">平盘 ' + (bt.flat||0) + ' · 停牌 ' + (bt.suspend||0) + '</div></div>';
+         (pend ? '—' : (bt.up||0)) + '</span> <span style="color:var(--tx3);font-size:15px">/</span> <span class="' + DOWN + '" id="tempDownVal">' +
+         (pend ? '—' : (bt.down||0)) + '</span></div><div class="s" id="tempFlatTxt">' +
+         (pend ? '加载中…' : ('平盘 ' + (bt.flat||0) + ' · 停牌 ' + (bt.suspend||0))) + '</div></div>';
     h += '<div class="tempkpi"><div class="k">涨停 / 跌停 ' + kpiTag + '</div><div class="v"><span class="' + UP + '" id="tempLimUpVal">' +
-         (bt.up_limit||0) + '</span> <span style="color:var(--tx3);font-size:15px">/</span> <span class="' + DOWN + '" id="tempLimDownVal">' +
-         (bt.down_limit||0) + '</span></div><div class="s">' + sentiment + '（上涨占比 ' + upRatio + '%）</div></div>';
+         (pend ? '—' : (bt.up_limit||0)) + '</span> <span style="color:var(--tx3);font-size:15px">/</span> <span class="' + DOWN + '" id="tempLimDownVal">' +
+         (pend ? '—' : (bt.down_limit||0)) + '</span></div><div class="s" id="tempSentTxt">' + sentiment +
+         (pend ? '' : ('（上涨占比 ' + upRatio + '%）')) + '</div></div>';
     if(cd.turnover_yi){
       h += '<div class="tempkpi"><div class="k">两市成交额 ' + kpiTag + '</div><div class="v">' + fmtYi(cd.turnover_yi) +
            '</div><div class="s">较上日 ' + sign(cd.turnover_delta_yi || 0) + '亿</div></div>';
@@ -13015,8 +13045,11 @@ function loadMarketTemp(){
     // 涨跌分布条
     // 涨跌分布条：同样只认 breadthTruth（P0-4① 遗留：这里原来还用 cd，导致
     // 主卡 2480、分布条 2479 并存）
-    var total = (bt.up || 0) + (bt.down || 0) + (bt.flat || 0);
-    if(total > 0){
+    var total = pend ? 0 : ((bt.up || 0) + (bt.down || 0) + (bt.flat || 0));
+    if(pend){
+      h += '<div style="margin-top:14px"><div style="font-size:12px;color:var(--tx3);display:flex;align-items:center;gap:6px">涨跌家数分布 ' + kpiTag + '</div>' +
+           '<div id="distPh" style="height:22px;border-radius:6px;background:var(--line);display:flex;align-items:center;justify-content:center;font-size:11px;color:var(--tx3)">加载中…</div></div>';
+    } else if(total > 0){
       var pu = (bt.up/total*100), pd = (bt.down/total*100), pf = (bt.flat/total*100);
       h += '<div style="margin-top:14px"><div style="font-size:12px;color:var(--tx3);display:flex;align-items:center;gap:6px">涨跌家数分布 ' + kpiTag + '</div>' +
            '<div class="distbar">' +
@@ -14603,6 +14636,7 @@ loadAuction();   // 盘前竞价（同花顺）；无 Key 时自行隐藏整卡
 // P1-6：about / strategy_list / pattern_score 不再首屏预取，改为进入对应 tab 懒加载
 loadMoves();       // 预取异动计数（表格默认隐藏，切到该项时再渲染）
 loadMarketTemp();
+loadBreadth();     // 尽早发出：抢在重请求之前占连接，避免被 6 连接上限排队
 loadMacro();       // 宏观风向（日更，只拉一次）
 loadGold();        // 黄金行情（盘中，60s 轮询）
 // 市场温度 / 市场宽度：今日已有盘中数据的时段（竞价/交易/午休/收盘后当日）
@@ -14700,15 +14734,46 @@ function renderAuction(d){
   bindRows(body);
 }
 
+/* 首屏宽度加载：10s 超时 + 最多 3 次重试（2s/5s/10s 递增）。
+   为什么要重试：验证发现「请求已发出、但被 6 个连接里的慢请求排队」时，
+   卡片会无限停在「加载中…」，没有任何自愈手段；切 tab 只是碰巧赶上连接释放。
+   有了超时重试，即使首次被排队/被网关掐断，也能自己补一次。 */
 function loadBreadth(){
+  // 首屏调用点在函数定义之前（函数声明会提升，变量赋值不会），
+  // 所以状态对象必须惰性初始化，不能依赖后面的 var bdState = {...}。
+  window.bdState = window.bdState || {busy:false, tries:0, timer:null, ok:false};
+  var bdState = window.bdState;
   var body = $('breadthBody'), meta = $('breadthMeta');
   if(!body) return;
-  api('/api/market_breadth?days=250').then(function(d){
-    if(!d.ok){ die(body, d.error || '加载失败'); if(meta) meta.textContent = '—'; return; }
+  if(bdState.busy) return;                 // 单飞：定时器 + 重试不会并发打接口
+  bdState.busy = true;
+  var done = false;
+  var ctl = (typeof AbortController !== 'undefined') ? new AbortController() : null;
+  var to = setTimeout(function(){ if(!done && ctl){ try{ ctl.abort(); }catch(e){} } }, 10000);
+  if(meta && bdState.tries === 0) meta.textContent = '加载中…';
+  var opts = ctl ? {signal: ctl.signal} : undefined;
+  api('/api/market_breadth?days=250', opts).then(function(d){
+    done = true; clearTimeout(to); bdState.busy = false;
+    if(!d || !d.ok){
+      throw new Error((d && d.error) || '加载失败');
+    }
+    bdState.ok = true; bdState.tries = 0;
     renderBreadth(d);
   }).catch(function(e){
-    die(body, e.message || '加载失败');
-    if(meta) meta.textContent = '加载失败';
+    if(done) return;
+    done = true; clearTimeout(to); bdState.busy = false;
+    var msg = (e && e.name === 'AbortError') ? '请求超时（10s）' : ((e && e.message) || '加载失败');
+    if(bdState.tries < 3){
+      bdState.tries++;
+      var wait = [2000, 5000, 10000][bdState.tries - 1] || 10000;
+      if(meta) meta.textContent = '加载中…（' + msg + '，' + Math.round(wait/1000) + 's 后第 ' + bdState.tries + ' 次重试）';
+      clearTimeout(bdState.timer);
+      bdState.timer = setTimeout(function(){ loadBreadth(); }, wait);
+      return;
+    }
+    if(meta) meta.textContent = '加载失败 · 点卡片重试';
+    die(body, msg + '，已重试 3 次');
+    body.onclick = function(){ bdState.tries = 0; loadBreadth(); };
   });
 }
 
@@ -14881,7 +14946,7 @@ function renderBreadth(d){
       '持续走低 = 单边趋势、突破/均线类策略更顺手。涨停/跌停为近似口径（无 ST 标记，ST 实际 5% 会计入）。</div>';
 }
 
-loadBreadth();
+/* loadBreadth 由首屏加载块统一触发（见上方），这里不再重复调用 */
 
 /* =========================================================================
    我的自选（SQLite 持久化）

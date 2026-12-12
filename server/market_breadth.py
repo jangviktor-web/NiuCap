@@ -29,6 +29,8 @@
 
 from __future__ import annotations
 
+import json
+import os
 import threading
 import time
 from typing import Any, Dict, List, Optional
@@ -41,6 +43,56 @@ import numpy as np
 _CACHE: Dict[str, Any] = {"as_of": None, "ts": 0.0, "value": None}
 _CACHE_LOCK = threading.Lock()
 _CACHE_TTL = 6 * 3600.0
+
+# 首屏响应快照：冷启动（历史引擎还在加载）时先回上一次算好的完整响应，
+# 后台再重算。用户实测「服务重启后首屏宽度卡 55s 不出数」的根因就是
+# compute() 同步等 history.get_engine()（10~11s）+ 统计，浏览器又把它排在
+# 6 个连接之后。有快照后首屏 <0.2s。
+_HERE = os.path.dirname(os.path.abspath(__file__))
+_ROOT = os.path.dirname(_HERE)
+_RESP_PATH = os.path.join(_ROOT, "data", "market_breadth_cache.json")
+_WARM = {"busy": False}
+
+
+def _resp_load(days: int) -> Optional[Dict[str, Any]]:
+    try:
+        with open(_RESP_PATH, encoding="utf-8") as f:
+            d = json.load(f)
+        if d.get("ok") and int(d.get("days") or 0) == int(days):
+            d["from_cache"] = True
+            d["cache_age_sec"] = int(time.time() - float(d.get("built_at") or 0))
+            return d
+    except Exception:
+        pass
+    return None
+
+
+def _resp_save(resp: Dict[str, Any]) -> None:
+    try:
+        d = dict(resp)
+        d["built_at"] = time.time()
+        tmp = _RESP_PATH + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(d, f, ensure_ascii=False, separators=(",", ":"))
+        os.replace(tmp, _RESP_PATH)
+    except Exception:
+        pass
+
+
+def _warm_async(days: int) -> None:
+    if _WARM["busy"]:
+        return
+    _WARM["busy"] = True
+
+    def run():
+        try:
+            compute(days=days, use_cache=False, _no_disk=True)
+        except Exception as e:
+            print(f"[market-breadth] 后台重算失败：{type(e).__name__}: {e}")
+        finally:
+            _WARM["busy"] = False
+
+    threading.Thread(target=run, daemon=True).start()
 
 
 def _limit_ratio_dn(code: str) -> float:
@@ -245,7 +297,7 @@ def market_regime_series(eng: Any, use_cache: bool = True) -> Dict[str, Any]:
     return out
 
 
-def compute(days: int = 250, use_cache: bool = True) -> Dict[str, Any]:
+def compute(days: int = 250, use_cache: bool = True, _no_disk: bool = False) -> Dict[str, Any]:
     """返回最近 days 个交易日的宽度序列 + 最新读数的分位。
 
     返回
@@ -260,6 +312,14 @@ def compute(days: int = 250, use_cache: bool = True) -> Dict[str, Any]:
     }
     """
     import history
+
+    # 冷启动快速路径：内存没有、磁盘有上次完整响应 → 立即回，后台重算。
+    # 只在内存为空时走，避免日常请求拿到旧快照。
+    if use_cache and not _no_disk and _CACHE["value"] is None:
+        cached = _resp_load(days)
+        if cached:
+            _warm_async(days)
+            return cached
 
     # auto_load=True：引擎没加载时在这里加载（约 10 秒 < 网关 60 秒），
     # 而不是直接报「未加载」把用户挡回去。加载有锁，并发请求安全。
@@ -356,8 +416,10 @@ def compute(days: int = 250, use_cache: bool = True) -> Dict[str, Any]:
     latest["regime"] = _lt_tag
     latest["regime_label"] = _regime_label
 
-    return {"ok": True, "as_of": as_of, "days": len(series),
+    resp = {"ok": True, "as_of": as_of, "days": len(series),
             "series": series, "latest": latest}
+    _resp_save(resp)
+    return resp
 
 
 # ---------------------------------------------------------------------------

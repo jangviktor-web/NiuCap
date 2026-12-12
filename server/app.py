@@ -272,7 +272,22 @@ def startup():
                 print(f"[limitup] 预热失败（下一轮再试）：{e}")
             time.sleep(300)
 
+    def _warm_breadth():
+        """宽度快照预热：重启后先把 250 日宽度算好落盘，首屏直接命中快照。
+
+        内存缓存是进程级的，重启即空；而 compute() 要等 history 引擎加载
+        （10~11s）。不预热的话，重启窗口内首屏宽度请求就会卡十几秒。
+        """
+        time.sleep(12)
+        try:
+            import market_breadth as _mb
+            _mb.compute(days=250, use_cache=False)
+            print("[market-breadth] 启动预热完成")
+        except Exception as e:
+            print(f"[market-breadth] 启动预热失败（首次请求会现算）：{e}")
+
     threading.Thread(target=_warm_review, daemon=True).start()
+    threading.Thread(target=_warm_breadth, daemon=True).start()
     threading.Thread(target=_etf_flow_loop, daemon=True).start()
     threading.Thread(target=_national_team_loop, daemon=True).start()
     threading.Thread(target=_limitup_loop, daemon=True).start()
