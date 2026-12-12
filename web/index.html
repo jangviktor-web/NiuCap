@@ -1800,84 +1800,364 @@ html{scroll-padding-top:96px}
 table{font-size:13.5px}
 th{letter-spacing:.02em}
 a:hover{text-decoration:underline;text-underline-offset:3px}
+
+/* ======================================================================
+   2026-12 导航重构 · 应用外壳（侧栏 / 顶栏 / 手机底栏 / 更多 / 命令面板）
+   只做结构与样式，不动接口与数据口径。
+   ====================================================================== */
+:root{
+  --sidew:232px; --sidew-mini:64px;
+  --grad:linear-gradient(135deg,#6366f1 0%,#a855f7 100%);
+  --grad-soft:linear-gradient(135deg,rgba(99,102,241,.12),rgba(168,85,247,.13));
+  --sh-card:0 1px 3px rgba(16,24,40,.06),0 8px 24px rgba(16,24,40,.04);
+  --nav-h:60px;
+}
+@media(min-width:901px){
+  body{padding-left:var(--sidew);transition:padding-left .22s cubic-bezier(.4,0,.2,1)}
+  body.side-mini{padding-left:var(--sidew-mini)}
+}
+
+/* ---------------- 侧栏 ---------------- */
+#side{display:none}
+@media(min-width:901px){
+  #side{display:flex;position:fixed;left:0;top:0;bottom:0;width:var(--sidew);z-index:140;
+    flex-direction:column;background:var(--card);border-right:1px solid var(--line);
+    transition:width .22s cubic-bezier(.4,0,.2,1)}
+  body.side-mini #side{width:var(--sidew-mini)}
+}
+.side-top{height:var(--nav-h);flex:none;display:flex;align-items:center;gap:8px;
+  padding:0 10px 0 16px;border-bottom:1px solid var(--line)}
+body.side-mini .side-top{justify-content:center;padding:0}
+.side-top .logo{font-size:16px;gap:8px;flex:1;min-width:0}
+.side-top .logo small{display:block;font-size:10.5px;line-height:1.2;letter-spacing:.2px}
+body.side-mini .side-top .logo{display:none}
+#sideToggle{flex:none;width:32px;height:32px;border:1px solid var(--line);border-radius:9px;
+  background:var(--card);color:var(--tx3);cursor:pointer;display:inline-flex;align-items:center;
+  justify-content:center;font-size:14px;line-height:1;transition:.15s}
+#sideToggle:hover{color:var(--accent);border-color:var(--accent);background:var(--accent-bg)}
+body.side-mini #sideToggle{width:44px;height:44px;border-color:transparent;background:transparent}
+.side-scroll{flex:1;overflow-y:auto;overflow-x:visible;padding:10px 8px 6px;scrollbar-width:thin;
+  scrollbar-color:var(--line) transparent}
+.side-scroll::-webkit-scrollbar{width:6px}
+.side-scroll::-webkit-scrollbar-thumb{background:var(--line);border-radius:4px}
+
+.snav-g{position:relative;margin-bottom:4px}
+.snav-ghead{width:100%;display:flex;align-items:center;gap:9px;padding:8px 9px;border:0;border-radius:10px;
+  background:none;color:var(--tx3);font-family:inherit;font-size:12px;font-weight:700;letter-spacing:.4px;
+  cursor:pointer;text-align:left;transition:.15s}
+.snav-ghead:hover{background:var(--bg2);color:var(--tx2)}
+.snav-ghead .g-ico{width:20px;height:20px;display:inline-flex;align-items:center;justify-content:center;flex:none}
+.snav-ghead .g-ico svg{width:17px;height:17px}
+.snav-ghead .g-label{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.snav-ghead .g-cnt{font-size:10.5px;font-weight:700;color:var(--tx3);background:var(--bg2);
+  border:1px solid var(--line);border-radius:999px;padding:0 6px;line-height:17px;min-width:19px;text-align:center}
+.snav-ghead .g-chev{flex:none;width:12px;height:12px;transition:transform .18s;opacity:.6}
+.snav-g.closed .g-chev{transform:rotate(-90deg)}
+.snav-items{display:flex;flex-direction:column;gap:1px;overflow:hidden}
+.snav-g.closed .snav-items{display:none}
+.snav-item{display:flex;align-items:center;gap:10px;width:100%;padding:8px 10px 8px 12px;border:0;
+  border-radius:10px;background:none;color:var(--tx2);cursor:pointer;font-family:inherit;font-size:13.5px;
+  text-align:left;position:relative;transition:background .15s,color .15s;min-height:38px}
+.snav-item:hover{background:var(--bg2);color:var(--tx)}
+.snav-item .s-ico{flex:none;width:19px;height:19px;display:inline-flex;align-items:center;justify-content:center}
+.snav-item .s-ico svg{width:18px;height:18px}
+.snav-item .s-lb{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.snav-item .s-lock{font-size:11px;opacity:.75;flex:none}
+.snav-item.on{background:var(--grad-soft);color:var(--accent);font-weight:650}
+.snav-item.on::before{content:'';position:absolute;left:3px;top:50%;transform:translateY(-50%);
+  width:3px;height:16px;border-radius:3px;background:var(--grad)}
+.snav-fly{display:none}
+
+/* 折叠态：图标栏 + hover/点击飞出组菜单 */
+body.side-mini .side-scroll{padding:10px 6px;overflow:visible}
+body.side-mini .snav-ghead{justify-content:center;padding:0;width:48px;height:48px;margin:0 auto;border-radius:12px}
+body.side-mini .snav-ghead .g-label,
+body.side-mini .snav-ghead .g-cnt,
+body.side-mini .snav-ghead .g-chev{display:none}
+body.side-mini .snav-ghead .g-ico{width:22px;height:22px}
+body.side-mini .snav-ghead .g-ico svg{width:20px;height:20px}
+body.side-mini .snav-items{display:none}
+body.side-mini .snav-g:hover .snav-ghead,
+body.side-mini .snav-g.fly-open .snav-ghead{background:var(--bg2);color:var(--accent)}
+body.side-mini .snav-g:hover .snav-fly,
+body.side-mini .snav-g.fly-open .snav-fly{display:block}
+body.side-mini .snav-fly{position:absolute;left:calc(100% + 10px);top:-6px;min-width:196px;
+  background:var(--card);border:1px solid var(--line);border-radius:14px;padding:7px;
+  box-shadow:0 12px 34px rgba(16,24,40,.16);z-index:160}
+body.side-mini .snav-fly::before{content:'';position:absolute;left:-10px;top:0;bottom:0;width:10px}
+.snav-fly-t{font-size:11px;font-weight:700;color:var(--tx3);letter-spacing:.5px;padding:4px 9px 6px}
+.snav-fly .snav-item{padding-left:10px}
+.snav-fly .snav-item.on::before{display:none}
+
+/* 侧栏底部：主题 + 登录 */
+.side-foot{flex:none;border-top:1px solid var(--line);padding:8px}
+.side-btn{display:flex;align-items:center;gap:10px;width:100%;height:40px;padding:0 10px;border:0;
+  border-radius:10px;background:none;color:var(--tx2);font-family:inherit;font-size:13px;cursor:pointer;
+  text-align:left}
+.side-btn:hover{background:var(--bg2);color:var(--tx)}
+.side-btn .s-ico{width:19px;height:19px;display:inline-flex;align-items:center;justify-content:center;flex:none}
+.side-btn .s-ico svg{width:18px;height:18px}
+.side-btn .s-lb{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+body.side-mini .side-foot{padding:8px 6px}
+body.side-mini .side-btn{justify-content:center;padding:0;width:48px;height:44px;margin:0 auto}
+body.side-mini .side-btn .s-lb{display:none}
+#sideUser .s-av{width:22px;height:22px;border-radius:50%;background:var(--grad);color:#fff;
+  display:inline-flex;align-items:center;justify-content:center;font-size:11px;font-weight:700;flex:none}
+
+/* ---------------- 顶栏 ---------------- */
+#topbar{height:var(--nav-h);display:flex;align-items:center;gap:12px;padding:0 20px;
+  background:var(--card);border-bottom:1px solid var(--line);position:sticky;top:0;z-index:120}
+#topbar .logo{display:none}
+.tb-left{display:flex;align-items:center;gap:12px;flex:1;min-width:0}
+.tb-right{display:flex;align-items:center;gap:9px;flex:none}
+.tb-search{display:flex;align-items:center;gap:9px;height:38px;flex:0 1 440px;min-width:220px;
+  padding:0 11px;border:1px solid var(--line);border-radius:10px;background:var(--bg2);
+  color:var(--tx3);font-family:inherit;font-size:13px;cursor:pointer;transition:.15s}
+.tb-search:hover{border-color:var(--accent);background:var(--card);color:var(--tx2)}
+.tb-search svg{width:16px;height:16px;flex:none}
+.tb-search .ph{flex:1;text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tb-search kbd{flex:none;font-family:inherit;font-size:10.5px;color:var(--tx3);border:1px solid var(--line);
+  border-radius:5px;padding:1px 5px;background:var(--card);line-height:1.5}
+.tb-ic{width:40px;height:40px;flex:none;display:inline-flex;align-items:center;justify-content:center;
+  border:1px solid transparent;border-radius:10px;background:none;color:var(--tx2);cursor:pointer;
+  font-family:inherit;font-size:14px;min-width:44px;min-height:44px}
+.tb-ic:hover{background:var(--bg2);color:var(--tx)}
+.tb-ic svg{width:19px;height:19px}
+#themeBtn{border-color:var(--line);width:auto;min-width:auto;padding:0 12px;gap:6px;white-space:nowrap}
+#themeBtn .tlbl{font-size:12.5px;margin-left:0}
+@media(max-width:900px){#themeBtn{width:44px;padding:0}}
+.uarea{display:flex;align-items:center;gap:8px}
+.uarea .ubtn{height:38px;padding:0 14px;border-radius:10px;border:1px solid var(--line);
+  background:var(--card);color:var(--tx2);font-size:13px;cursor:pointer;font-family:inherit;white-space:nowrap}
+.uarea .ubtn:hover{border-color:var(--accent);color:var(--accent)}
+.hbadge{display:none;align-items:center;gap:5px;font-size:12px;padding:4px 10px;border-radius:999px;
+  border:1px solid var(--line);background:var(--bg2);color:var(--tx2);cursor:pointer;white-space:nowrap}
+.hbadge.ok{color:var(--tx3)}
+.mktclock{display:inline-flex;align-items:center;gap:5px;font-size:12px;padding:3px 9px;
+  border-radius:999px;border:1px solid var(--line);white-space:nowrap;color:var(--tx2)}
+#mobSearchBtn{display:none}
+
+/* ---------------- 手机端：顶栏 / 底栏 / 更多弹层 ---------------- */
+.mnav{display:none}
+@media(max-width:900px){
+  body{padding-left:0;padding-bottom:calc(64px + env(safe-area-inset-bottom,0px))}
+  #side{display:none!important}
+  #topbar{height:56px;padding:0 10px;gap:6px;flex-wrap:nowrap}
+  #topbar .logo{display:flex;flex:1;min-width:0;font-size:15px;gap:6px}
+  #topbar .logo small{display:none}
+  #topbar .logo .lgtxt{overflow:hidden;text-overflow:ellipsis}
+  #topbar .logo .lgfull{display:inline}
+  #topbar .logo .lgshort{display:none}
+  .tb-left{flex:1;min-width:0}
+  .tb-search{display:none}
+  .tb-right{gap:2px}
+  .tb-ic{min-width:44px;min-height:44px;width:44px;height:44px}
+  #themeBtn{border-color:transparent}
+  #themeBtn .tlbl{display:none}
+  .hbadge{display:none!important}
+  .mktclock{display:none}
+  .uarea{display:none}
+  #mobSearchBtn{display:inline-flex}
+  .mnav{display:flex;position:fixed;left:0;right:0;bottom:0;z-index:150;
+    background:var(--card);border-top:1px solid var(--line);
+    padding:4px 4px calc(4px + env(safe-area-inset-bottom,0px));
+    box-shadow:0 -4px 18px rgba(16,24,40,.06)}
+  .mnav-item{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;
+    height:48px;min-height:48px;border:0;background:none;color:var(--tx3);font-family:inherit;
+    font-size:10.5px;cursor:pointer;border-radius:10px;position:relative}
+  .mnav-item svg{width:21px;height:21px}
+  .mnav-item.on{color:var(--accent);font-weight:650}
+  .mnav-item.on::after{content:'';position:absolute;top:0;width:18px;height:3px;border-radius:3px;background:var(--grad)}
+}
+/* 更多弹层 */
+.sheet{position:fixed;inset:0;z-index:400;display:none}
+.sheet.on{display:block}
+.sheet-mask{position:absolute;inset:0;background:rgba(15,20,32,.44);opacity:0;transition:opacity .2s}
+.sheet.on .sheet-mask{opacity:1}
+.sheet-panel{position:absolute;left:0;right:0;bottom:0;background:var(--card);
+  border-radius:20px 20px 0 0;max-height:84vh;display:flex;flex-direction:column;
+  transform:translateY(102%);transition:transform .26s cubic-bezier(.32,.72,0,1);
+  box-shadow:0 -12px 40px rgba(16,24,40,.18);padding-bottom:env(safe-area-inset-bottom,0px)}
+.sheet.on .sheet-panel{transform:translateY(0)}
+.sheet-hd{flex:none;padding:8px 16px 10px;border-bottom:1px solid var(--line2);position:relative}
+.sheet-hd .grab{width:38px;height:4px;border-radius:3px;background:var(--line);margin:0 auto 8px}
+.sheet-hd .st{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.sheet-hd .st b{font-size:15px}
+.sheet-close{width:36px;height:36px;border:0;background:var(--bg2);border-radius:10px;color:var(--tx2);
+  font-size:15px;cursor:pointer;line-height:1}
+.sheet-note{font-size:11.5px;color:var(--tx3);margin-top:4px}
+.sheet-body{overflow-y:auto;-webkit-overflow-scrolling:touch;padding:10px 12px 14px}
+.mgroup{margin-bottom:12px}
+.mgroup-h{display:flex;align-items:center;gap:6px;font-size:11.5px;font-weight:700;color:var(--tx3);
+  letter-spacing:.4px;padding:2px 4px 7px}
+.mgroup-h svg{width:15px;height:15px;flex:none}
+.mgrid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.mgrid-item{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;
+  min-height:62px;padding:8px 4px;border:1px solid var(--line);border-radius:12px;background:var(--bg2);
+  color:var(--tx2);font-family:inherit;font-size:11.5px;cursor:pointer;position:relative;text-align:center;line-height:1.25}
+.mgrid-item svg{width:20px;height:20px}
+.mgrid-item .mg-lb{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mgrid-item .s-lock{position:absolute;top:5px;right:6px;font-size:10px}
+.mgrid-item.on{border-color:transparent;background:var(--grad-soft);color:var(--accent);font-weight:650}
+.sheet-foot{flex:none;display:flex;gap:8px;padding:10px 12px;border-top:1px solid var(--line)}
+.sheet-foot .btn{flex:1;min-height:42px}
+
+/* ---------------- 命令面板（升级） ---------------- */
+.cmdp{align-items:flex-start;padding-top:12vh}
+.cmdp-box{width:min(640px,94vw);border-radius:16px;box-shadow:0 24px 70px rgba(16,24,40,.28)}
+.cmdp-top{display:flex;align-items:center;gap:10px;padding:0 16px;border-bottom:1px solid var(--line2)}
+.cmdp-top svg{width:18px;height:18px;color:var(--tx3);flex:none}
+.cmdp-input{flex:1;padding:16px 0;font-size:15px;color:var(--tx);background:transparent;font-family:inherit}
+.cmdp-esc{flex:none;font-size:11px;color:var(--tx3);border:1px solid var(--line);border-radius:6px;
+  padding:2px 6px;background:var(--bg2);font-family:inherit}
+.cmdp-list{max-height:min(56vh,460px);padding:6px 8px 10px}
+.cmdp-group{display:flex;align-items:center;gap:6px;font-size:11px;font-weight:700;color:var(--tx3);
+  letter-spacing:.4px;padding:9px 8px 4px}
+.cmdp-item{padding:9px 10px;border-radius:10px;font-size:13.5px;color:var(--tx2);min-height:40px}
+.cmdp-item .mc-ico{width:22px;height:22px;display:inline-flex;align-items:center;justify-content:center;color:var(--tx3)}
+.cmdp-item .mc-ico svg{width:18px;height:18px}
+.cmdp-item.active{background:var(--grad-soft);color:var(--accent)}
+.cmdp-item.active .mc-ico{color:var(--accent)}
+.cmdp-item .mc-tag{font-size:10.5px;color:var(--tx3);border:1px solid var(--line);border-radius:5px;padding:0 5px}
+@media(max-width:640px){
+  .cmdp{padding-top:0;align-items:stretch}
+  .cmdp-box{width:100vw;height:100dvh;max-height:none;border-radius:0;border:0;display:flex;flex-direction:column}
+  .cmdp-list{flex:1;max-height:none}
+  .cmdp-input{font-size:16px}
+}
+
+/* ---------------- 白天主题 B 风格（新默认） ---------------- */
+:root[data-theme="light"]{
+  --bg:#f7f8fc; --card:#ffffff; --line:#e8eaf2; --line2:#eef0f6; --bg2:#f3f5fa;
+  --tx:#1e2937; --tx2:#4b5064; --tx3:#9aa0b4;
+  --up:#f43f4e; --down:#047857;
+  --accent:#6366f1; --accent-bg:rgba(99,102,241,.09);
+  --radius:16px;
+  --shadow:0 1px 3px rgba(16,24,40,.06),0 8px 24px rgba(16,24,40,.04);
+  --on-primary:#ffffff;
+}
+:root[data-theme="light"] body{font-variant-numeric:tabular-nums}
+:root[data-theme="light"] .card{border-radius:16px;box-shadow:var(--sh-card);border-color:var(--line)}
+:root[data-theme="light"] .card-h{padding:16px 20px}
+:root[data-theme="light"] .card-h h2{font-size:15px;font-weight:600;letter-spacing:0}
+:root[data-theme="light"] .card-b{padding:20px}
+:root[data-theme="light"] .btn,
+:root[data-theme="light"] .ubtn,
+:root[data-theme="light"] .sel,
+:root[data-theme="light"] input:not([type=checkbox]):not([type=radio]),
+:root[data-theme="light"] select,
+:root[data-theme="light"] textarea{border-radius:10px}
+:root[data-theme="light"] .btn.pri{background:var(--grad);border-color:transparent;color:#fff}
+:root[data-theme="light"] .btn.pri:hover{filter:brightness(1.05)}
+:root[data-theme="light"] table th{background:#eef0f6;color:var(--tx2);font-weight:600}
+:root[data-theme="light"] table td{height:40px}
+:root[data-theme="light"] tbody tr:hover{background:#f6f7fc}
+:root[data-theme="light"] .tabs button.on{color:var(--accent);border-bottom-color:var(--accent)}
+:root[data-theme="light"] .hbadge.ok{background:#fff;border-color:var(--line)}
+
+/* 玻璃：只给浮层上模糊；侧栏用高不透明底，避免整页模糊拖 fps */
+:root[data-theme="glass"] #side{background:rgba(250,251,255,.9)}
+:root[data-theme="glass"] .side-top{border-bottom-color:rgba(148,163,184,.22)}
+:root[data-theme="glass"] .sheet-panel,
+:root[data-theme="glass"] .cmdp-box{backdrop-filter:blur(18px) saturate(1.4);-webkit-backdrop-filter:blur(18px) saturate(1.4);
+  background:rgba(250,251,255,.92)}
+:root[data-theme="glass"].glass-lite .sheet-panel,
+:root[data-theme="glass"].glass-lite .cmdp-box{backdrop-filter:none;-webkit-backdrop-filter:none;background:rgba(250,251,255,.97)}
 </style>
 </head>
 <body>
 
-<header>
-  <div class="hd">
-    <!-- 手机端菜单按钮固定为顶栏第一个元素：任何屏宽/换行下始终在最左侧 -->
-    <button class="nav-toggle" id="navToggleM" aria-label="菜单" aria-expanded="false" style="display:none"><span class="bars">☰</span>菜单</button>
-    <div class="logo"><span class="dot"></span><span class="lgtxt"><span class="lgfull">牛来选股面板</span><span class="lgshort">牛来选股</span></span> <small>A股量化选股与择时分析</small></div>
-    <button class="ubtn mobonly" id="mobSearchBtn" aria-label="搜索股票" title="搜索股票">🔍</button>
-    <div class="searchbox">
-      <span class="ico">🔍</span>
-      <input id="q" type="text" placeholder="搜索股票代码或名称，如 600519 / 茅台" autocomplete="off">
-      <div class="sug" id="sug"></div>
-    </div>
+<aside id="side" aria-label="主导航">
+  <div class="side-top">
+    <div class="logo"><span class="dot"></span><span class="lgtxt"><span class="lgfull">牛来选股面板</span></span><small>A股量化选股与择时</small></div>
+    <button id="sideToggle" title="折叠侧栏" aria-label="折叠侧栏" aria-expanded="true">«</button>
+  </div>
+  <div class="side-scroll" id="sideNav"></div>
+  <div class="side-foot">
+    <button class="side-btn" id="sideTheme" title="切换主题">
+      <span class="s-ico" id="sideThemeIco"></span><span class="s-lb" id="sideThemeLb">主题</span>
+    </button>
+    <button class="side-btn" id="sideUser" title="登录 / 注册">
+      <span class="s-av" id="sideUserAv">游</span><span class="s-lb" id="sideUserLb">登录 / 注册</span>
+    </button>
+  </div>
+</aside>
+
+<header id="topbar">
+  <div class="tb-left">
+    <div class="logo"><span class="dot"></span><span class="lgtxt"><span class="lgfull">牛来选股面板</span><span class="lgshort">牛来选股</span></span></div>
+    <button class="tb-search" id="cmdkBtn" aria-label="打开命令面板搜索模块或股票">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+      <span class="ph">搜索模块或股票</span>
+      <kbd>Ctrl K</kbd>
+    </button>
+  </div>
+  <div class="tb-right">
     <span class="hbadge" id="hBadge" title="巡检告警" style="display:none">🚨 <b id="hBadgeN">0</b></span>
+    <span class="mktclock" id="mktClock" title="沪深交易时段（北京时间，含法定休市日与调休补班）">—</span>
+    <button id="themeBtn" class="tb-ic" title="切换白天 / 夜间 / 液态玻璃模式"><span class="ticon">🌙</span><span class="tlbl">夜间</span></button>
     <div class="uarea" id="uArea">
       <button class="ubtn" id="uLogin">登录 / 注册</button>
     </div>
-    <button class="ubtn" id="themeBtn" title="切换白天 / 夜间 / 液态玻璃模式"><span class="ticon">🌙</span><span class="tlbl">夜间</span></button>
+    <button class="tb-ic" id="mobSearchBtn" aria-label="搜索模块或股票">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+    </button>
   </div>
-  <!-- ponytail: nav 原在 header 外（仅 header 吸顶）→ 页面一滚动，19 个页签的
-       导航条就滚出视野，切页签必须回滚到顶。现挪进 header 内整体吸顶；
-       JS 只依赖 .tabs button / #navToggle(M)，无 nav 元素级依赖，安全。 -->
-  <nav>
-    <div class="navinner">
-      <button class="nav-toggle" id="navToggle" aria-label="菜单" aria-expanded="false"><span class="bars">☰</span>菜单</button>
-      <div class="tabs">
-    <button class="on" data-tab="rank" data-group="watch">📊 市场榜单</button>
-    <!-- ponytail: 原「市场热点」「异动监控」两个页签已合并进「市场榜单」工具栏；
-         按钮保留但隐藏，避免外部/内联跳转（data-tab="hot" 等）静默失效
-         → skipped: 全项目 JSON/CSS 选择器改写, add when 确认无外部深链依赖。 -->
-    <button data-tab="hot" style="display:none">🔥 市场热点</button>
-    <button data-tab="moves" style="display:none">🚨 异动监控</button>
-    <!-- P2：DOM 顺序 = 抽屉分组顺序（看盘→选股→资金→分析→我的），
-         两边同源，避免同一模块在不同入口排位不一致 -->
-    <button data-tab="bullbear" data-group="watch">🐂 牛熊速查</button>
-    <button data-tab="limitup" data-group="watch">🔥 连板梯队</button>
-    <button data-tab="theme" data-group="watch">🎯 题材雷达</button>
-    <button data-tab="news" data-group="watch">📰 快讯</button>
-    <button data-tab="review" data-group="watch">📋 复盘</button>
-    <button data-tab="rvhist" data-group="watch">📚 复盘历史</button>
-    <button data-tab="newbie" data-group="pick">🌟 小白选股</button>
-    <button data-tab="strategy" data-group="pick">🔍 策略选股</button>
-    <button data-tab="screen" data-group="pick">🎯 条件选股</button>
-    <button data-tab="etf" data-group="pick">🏦 ETF筛选</button>
-    <button data-tab="history" data-group="pick">📜 历史选股</button>
-    <button data-tab="natteam" data-group="watch">🏦 国家队追踪</button>
-    <button data-tab="etfflow" data-group="pick">💧 ETF资金</button>
-    <button data-tab="stock" data-group="analysis">📈 个股分析</button>
-    <button data-tab="compare" data-group="analysis">⚖️ 多股对比</button>
-    <button data-tab="factorlab" data-group="analysis">🧪 因子实验室</button>
-    <button data-tab="backtest" data-group="analysis">🧪 策略回测</button>
-    <button data-tab="watch" data-group="mine">⭐ 我的自选</button>
-    <button data-tab="paper" data-group="mine">💰 虚拟盘</button>
-    <button data-tab="alerts" data-group="mine">🔔 监控中心<span class="adot" id="alertDot" style="display:none"></span></button>
-    <button data-tab="about" data-group="mine">ℹ️ 关于</button>
-    <button data-tab="admin" id="tabBtnAdmin" style="display:none" data-group="mine">⚙️ 后台管理</button>
-  </div>
-  <div class="navright">
-    <span class="mktclock" id="mktClock" title="沪深交易时段（北京时间，含法定休市日与调休补班）">—</span>
-    <label class="autoref"><input type="checkbox" id="autoRef" checked> 自动刷新</label>
-    <span class="reftip" id="refTip">—</span>
-  </div>
-  </div>
-  </nav>
 </header>
 
-<!-- 手机端汉堡抽屉：复用现有 tab 列表，避免 navright 把标签栏挤压成不可点 -->
-<div class="navdrawer" id="navDrawer" aria-hidden="true">
-  <div class="nd-mask" id="navMask"></div>
-  <div class="nd-panel" role="dialog" aria-label="模块菜单">
-    <div class="nd-head"><span>选择模块</span><button class="nd-close" id="navClose" aria-label="关闭">✕</button></div>
-    <!-- 手机端头部只留一行：自动刷新从顶栏收进抽屉（P0-8） -->
-    <label class="nd-autoref"><input type="checkbox" id="autoRefM" checked> 自动刷新（60 秒）</label>
-    <div class="nd-list" id="navList"></div>
+<!-- 兼容层：旧代码按 .tabs button[data-tab] 读写当前页签，保留但不渲染 -->
+<nav aria-hidden="true" style="display:none">
+  <div class="navinner">
+    <div class="tabs">
+      <button class="on" data-tab="rank">市场榜单</button>
+      <button data-tab="bullbear">牛熊速查</button>
+      <button data-tab="limitup">连板梯队</button>
+      <button data-tab="theme">题材雷达</button>
+      <button data-tab="news">快讯</button>
+      <button data-tab="review">复盘</button>
+      <button data-tab="rvhist">复盘历史</button>
+      <button data-tab="newbie">小白选股</button>
+      <button data-tab="strategy">策略选股</button>
+      <button data-tab="screen">条件选股</button>
+      <button data-tab="etf">ETF筛选</button>
+      <button data-tab="etfflow">ETF资金</button>
+      <button data-tab="history">历史选股</button>
+      <button data-tab="natteam">国家队追踪</button>
+      <button data-tab="stock">个股分析</button>
+      <button data-tab="compare">多股对比</button>
+      <button data-tab="factorlab">因子实验室</button>
+      <button data-tab="backtest">策略回测</button>
+      <button data-tab="watch">我的自选</button>
+      <button data-tab="paper">虚拟盘</button>
+      <button data-tab="alerts">监控中心<span class="adot" id="alertDot" style="display:none"></span></button>
+      <button data-tab="about">关于</button>
+      <button data-tab="admin" id="tabBtnAdmin" style="display:none">后台管理</button>
+      <button data-tab="hot" style="display:none">市场热点</button>
+      <button data-tab="moves" style="display:none">异动监控</button>
+      <input type="checkbox" id="autoRef" checked hidden>
+    </div>
+  </div>
+</nav>
+
+<!-- 手机端「更多」弹层 -->
+<div class="sheet" id="moreSheet" aria-hidden="true">
+  <div class="sheet-mask" id="moreMask"></div>
+  <div class="sheet-panel" role="dialog" aria-label="全部模块">
+    <div class="sheet-hd">
+      <div class="grab"></div>
+      <div class="st"><b>全部模块</b><button class="sheet-close" id="moreClose" aria-label="关闭">✕</button></div>
+      <div class="sheet-note">🔒 登录后可用 · 共 <span id="moreCount">22</span> 个模块</div>
+    </div>
+    <div class="sheet-body" id="moreBody"></div>
+    <div class="sheet-foot">
+      <button class="btn" id="moreTheme">切换主题</button>
+      <button class="btn pri" id="moreUser">登录 / 注册</button>
+    </div>
   </div>
 </div>
+
+<!-- 手机端底部导航 -->
+<nav class="mnav" id="mnav" aria-label="底部导航"></nav>
 
 <!-- ============ 板块成分股弹窗 ============ -->
 <div class="modal" id="sectorStocksModal" aria-hidden="true">
@@ -3953,6 +4233,7 @@ function switchTab(want){
     return;
   }
   syncTabs(want);
+  if(window.NavUI) NavUI.onTab(want);
   setHash('#' + want);
   // P0：自选/监控/历史选股整页门控；选股模块事前锁标。两者都不阻塞切换，
   // 数据加载函数自身也有守卫（直链刷新时 switchTab 可能还没跑）。
@@ -4100,10 +4381,8 @@ function syncTabs(tabName){
   if(btn) btn.classList.add('on');
   var box = $('tab-' + tabName);
   if(box) box.classList.add('on');
-  // 手机抽屉同步高亮
-  document.querySelectorAll('.nd-item').forEach(function(x){
-    if(x.dataset.tab === tabName) x.classList.add('on'); else x.classList.remove('on');
-  });
+  // 新导航（侧栏 / 底栏 / 更多弹层 / 命令面板）同步高亮
+  if(window.NavUI) NavUI.highlight(tabName);
 }
 
 
@@ -4799,10 +5078,8 @@ function openStock(code){
   code = normCode(code);          // 统一内部格式（sh600519），兼容上游 600519.SH
   state.stockCode = code;
   setHash('#stock/' + code);
-  document.querySelectorAll('.tabs button').forEach(function(x){ x.classList.remove('on'); });
-  document.querySelectorAll('.tab').forEach(function(x){ x.classList.remove('on'); });
-  document.querySelector('[data-tab="stock"]').classList.add('on');
-  $('tab-stock').classList.add('on');
+  syncTabs('stock');
+  if(window.NavUI) NavUI.onTab('stock');
   /* 滚到内容顶部，但要减掉吸顶 header 的高度：header 是 position:sticky，
      scrollTo(0) 会让页签条和股票名滑到 header 底下——用户看到的第一个东西
      是一串被切掉一半的数字，连"这是哪只股票"都要往上滚才看得见。 */
@@ -4866,7 +5143,15 @@ function loadStock(code){
     appendStockAiCard();
     appendStockValCard(d.quote || {});
     loadStockExtra(code);
-    runStockAiGuarded();   // A 常驻：进页自动拉一次（命中后端缓存则不消耗配额）
+    // A 常驻：进页自动拉一次（命中后端缓存则不消耗配额）。
+    // 未登录不走 guardScreen，避免深链 #stock/xxx 一进页就弹登录框；
+    // 卡片里给一句「登录后可用」，点「重新分析」仍走门控。
+    loadMe().then(function(u){
+      if(u){ runStockAiGuarded(); return; }
+      var o = $('stockAiOut');
+      if(o) o.innerHTML = '<div class="empty">🔒 AI 深度分析需要登录后使用 —— ' +
+        '<a href="javascript:void(0)" onclick="openAuth(\'login\')">登录 / 注册</a></div>';
+    });
   }).catch(function(e){ die(el, '个股数据加载失败：' + errText(e)); });
 }
 /* #93 AI 深度分析卡片：renderStock 后动态追加（stockWrap 被 renderStock 整体覆盖，
@@ -6445,7 +6730,10 @@ scanBtn.onclick = guardScreen(runIntradayScan, '盘中扫描', 'intraday');
    搜索
    ========================================================================= */
 var sugTimer = null;
-$('q').addEventListener('input', function(){
+(function(){
+  var qi = $('q'), sug = $('sug');
+  if(!qi || !sug) return;   // 新版顶栏不再放输入框，搜索统一走命令面板
+  qi.addEventListener('input', function(){
   var v = this.value.trim();
   clearTimeout(sugTimer);
   if(v.length < 1){ $('sug').classList.remove('on'); return; }
@@ -6469,17 +6757,18 @@ $('q').addEventListener('input', function(){
       });
     }).catch(function(){ $('sug').classList.remove('on'); });
   }, 220);
-});
-$('q').addEventListener('keydown', function(e){
-  if(e.key === 'Escape') $('sug').classList.remove('on');
-  if(e.key === 'Enter'){
-    var first = $('sug').querySelector('div[data-code]');
-    if(first){ $('sug').classList.remove('on'); this.value=''; openStock(first.dataset.code); }
-  }
-});
-document.addEventListener('click', function(e){
-  if(!e.target.closest('.searchbox')) $('sug').classList.remove('on');
-});
+  });
+  qi.addEventListener('keydown', function(e){
+    if(e.key === 'Escape') sug.classList.remove('on');
+    if(e.key === 'Enter'){
+      var first = sug.querySelector('div[data-code]');
+      if(first){ sug.classList.remove('on'); this.value=''; openStock(first.dataset.code); }
+    }
+  });
+  document.addEventListener('click', function(e){
+    if(!e.target.closest('.searchbox')) sug.classList.remove('on');
+  });
+})();
 
 /* =========================================================================
    关于
@@ -15988,6 +16277,7 @@ function renderUserArea(){
   }
   // 登录态变化后同步「后台管理」入口可见性
   if(typeof probeAdmin === 'function') probeAdmin();
+  try{ if(window.NavUI) NavUI.syncAuth(); }catch(e){}
 }
 
 /* 会话单飞：首屏多个模块（门控、管理员探测、虚拟盘、告警）同时要「我是谁」，
@@ -16806,6 +17096,391 @@ document.addEventListener('click', function(ev){
 syncHeaderVar();
 </script>
 
+<script>
+/* =========================================================================
+   导航单一数据源（22 模块 / 4 组）
+   桌面侧栏、手机底栏+更多弹层、命令面板全部从这里渲染，
+   保证三处顺序、图标、🔒 完全一致。
+   ========================================================================= */
+(function(){
+  var ICONS = {
+    rank:'<path d="M4 20V11M10 20V4M16 20v-6M22 20H2"/>',
+    bullbear:'<path d="M3 17l5-6 4 3 6-8"/><path d="M15 6h5v5"/>',
+    limitup:'<path d="M3 20h4v-4h4v-4h4V8h4V4"/>',
+    theme:'<circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="3.5"/><path d="M12 12l6.5-6.5"/>',
+    news:'<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 9h6M7 13h10M7 17h7"/>',
+    review:'<rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 4V2.5h6V4M8 10h8M8 14h6"/>',
+    rvhist:'<rect x="3" y="4" width="18" height="4" rx="1"/><path d="M5 8v11h14V8M9 12h6"/>',
+    newbie:'<path d="M12 3l2.3 5.7L20 11l-5.7 2.3L12 19l-2.3-5.7L4 11l5.7-2.3z"/>',
+    strategy:'<circle cx="11" cy="11" r="6.2"/><path d="M20 20l-4.2-4.2M8.2 12.4l2-3.2 1.9 2.2 1.7-3"/>',
+    screen:'<path d="M3 5h18l-7 8.2V20l-4-2.2v-4.6z"/>',
+    etf:'<path d="M3 9l9-5 9 5M5 9v9M9.5 9v9M14.5 9v9M19 9v9M3 21h18"/>',
+    etfflow:'<path d="M12 3s6 6.2 6 10a6 6 0 11-12 0c0-3.8 6-10 6-10z"/>',
+    history:'<circle cx="12" cy="12" r="8.5"/><path d="M12 7v5.2l3.4 2"/>',
+    natteam:'<path d="M12 3l7 3v5.2c0 4.6-3 8.2-7 9.8-4-1.6-7-5.2-7-9.8V6z"/><path d="M9 12l2.2 2.2L15.5 10"/>',
+    stock:'<path d="M7 4v4M7 16v4M5 8h4v8H5zM17 3v3M17 15v6M15 6h4v9h-4z"/>',
+    compare:'<path d="M12 3v18M5 7h14M5 7l-2.2 6h4.4zM19 7l-2.2 6h4.4z"/>',
+    factorlab:'<path d="M9.5 3h5M10.5 3v6l-5 8.6A2 2 0 007.2 21h9.6a2 2 0 001.7-3.4l-5-8.6V3"/>',
+    backtest:'<path d="M3.5 12a8.5 8.5 0 108.5-8.5"/><path d="M3.5 3v6h6"/><path d="M12 8v4.2l3 1.8"/>',
+    watch:'<path d="M12 3.6l2.6 5.4 5.9.8-4.3 4.1 1 5.9-5.2-2.8-5.2 2.8 1-5.9L3.5 9.8l5.9-.8z"/>',
+    paper:'<rect x="3" y="6" width="18" height="13" rx="2.5"/><path d="M3 10.5h18M16 14.5h2.2"/>',
+    alerts:'<path d="M6 9.5a6 6 0 1112 0c0 4.8 2 6 2 6H4s2-1.2 2-6z"/><path d="M10 19.5a2 2 0 004 0"/>',
+    about:'<circle cx="12" cy="12" r="8.8"/><path d="M12 11v5.2M12 7.8h.01"/>',
+    g_watch:'<rect x="3" y="4.5" width="18" height="12.5" rx="2"/><path d="M8 21h8M12 17v4"/>',
+    g_pick:'<circle cx="12" cy="12" r="8.2"/><circle cx="12" cy="12" r="3.2"/>',
+    g_analysis:'<path d="M4 19V5M4 19h16"/><path d="M8 15l3-4 3 2 4-6"/>',
+    g_mine:'<circle cx="12" cy="8" r="4"/><path d="M4 21c1.6-4.2 4.6-6.2 8-6.2s6.4 2 8 6.2"/>',
+    g_more:'<rect x="3.5" y="3.5" width="7" height="7" rx="1.6"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.6"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.6"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.6"/>',
+    sun:'<circle cx="12" cy="12" r="4.2"/><path d="M12 2.8v2.4M12 18.8v2.4M2.8 12h2.4M18.8 12h2.4M5.5 5.5l1.7 1.7M16.8 16.8l1.7 1.7M18.5 5.5l-1.7 1.7M7.2 16.8l-1.7 1.7"/>',
+    moon:'<path d="M20 14.5A8.5 8.5 0 019.5 4a8.5 8.5 0 1010.5 10.5z"/>',
+    glass:'<rect x="3" y="4" width="18" height="16" rx="3"/><path d="M3 10h18M9 4v16"/>',
+    user:'<circle cx="12" cy="8" r="4"/><path d="M4 21c1.6-4.2 4.6-6.2 8-6.2s6.4 2 8 6.2"/>',
+    search:'<circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/>'
+  };
+  function ic(name, cls){
+    var d = ICONS[name] || ICONS.about;
+    return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" ' +
+      'stroke-linecap="round" stroke-linejoin="round"' + (cls ? ' class="' + cls + '"' : '') + '>' + d + '</svg>';
+  }
+
+  var GROUPS = [
+    {id:'watch', label:'看盘', icon:'g_watch', items:['rank','bullbear','limitup','theme','news','review','rvhist']},
+    {id:'pick', label:'选股', icon:'g_pick', items:['newbie','strategy','screen','etf','etfflow','history','natteam']},
+    {id:'analysis', label:'分析', icon:'g_analysis', items:['stock','compare','factorlab','backtest']},
+    {id:'mine', label:'我的', icon:'g_mine', items:['watch','paper','alerts','about']}
+  ];
+  var META = {
+    rank:{name:'市场榜单', icon:'rank'},
+    bullbear:{name:'牛熊速查', icon:'bullbear'},
+    limitup:{name:'连板梯队', icon:'limitup'},
+    theme:{name:'题材雷达', icon:'theme'},
+    news:{name:'快讯', icon:'news'},
+    review:{name:'复盘', icon:'review'},
+    rvhist:{name:'复盘历史', icon:'rvhist'},
+    newbie:{name:'小白选股', icon:'newbie'},
+    strategy:{name:'策略选股', icon:'strategy'},
+    screen:{name:'条件选股', icon:'screen'},
+    etf:{name:'ETF筛选', icon:'etf'},
+    etfflow:{name:'ETF资金', icon:'etfflow'},
+    history:{name:'历史选股', icon:'history'},
+    natteam:{name:'国家队追踪', icon:'natteam'},
+    stock:{name:'个股分析', icon:'stock'},
+    compare:{name:'多股对比', icon:'compare'},
+    factorlab:{name:'因子实验室', icon:'factorlab'},
+    backtest:{name:'策略回测', icon:'backtest'},
+    watch:{name:'我的自选', icon:'watch'},
+    paper:{name:'虚拟盘', icon:'paper'},
+    alerts:{name:'监控中心', icon:'alerts'},
+    about:{name:'关于', icon:'about'},
+    admin:{name:'后台管理', icon:'about'}
+  };
+  var LOCKED = {newbie:1, strategy:1, screen:1, history:1, watch:1, alerts:1};
+  window.NAV = {groups:GROUPS, meta:META, locked:LOCKED, icon:ic};
+
+  var LS_SIDE='npSide', LS_GROUPS='npSideGroups', LS_PICK='npPickTab', LS_RECENT='npRecent';
+  function lsGet(k, d){ try{ var v=localStorage.getItem(k); return v==null?d:v; }catch(e){ return d; } }
+  function lsSet(k, v){ try{ localStorage.setItem(k, v); }catch(e){} }
+  function isLocked(tab){
+    if(!LOCKED[tab]) return false;
+    return !(window.authState && authState.user);
+  }
+  function lockTag(tab){
+    return isLocked(tab) ? '<span class="s-lock" title="登录后可用">🔒</span>' : '';
+  }
+  function itemHTML(tab, extraCls){
+    var m = META[tab]; if(!m) return '';
+    return '<button class="' + (extraCls||'snav-item') + '" data-tab="' + tab + '" title="' + m.name + '">' +
+      '<span class="s-ico">' + ic(m.icon) + '</span>' +
+      '<span class="s-lb">' + m.name + '</span>' + lockTag(tab) + '</button>';
+  }
+  function visibleGroups(){
+    // 后台管理只在管理员可见（tabBtnAdmin 由 probeAdmin 控制）
+    var out = GROUPS.map(function(g){ return {id:g.id, label:g.label, icon:g.icon, items:g.items.slice()}; });
+    var adm = document.getElementById('tabBtnAdmin');
+    if(adm && adm.style.display !== 'none'){
+      var mine = out.filter(function(g){ return g.id==='mine'; })[0];
+      if(mine && mine.items.indexOf('admin') < 0) mine.items.push('admin');
+    }
+    return out;
+  }
+
+  var closedGroups = {};
+  try{ (JSON.parse(lsGet(LS_GROUPS,'[]'))||[]).forEach(function(id){ closedGroups[id]=1; }); }catch(e){}
+
+  /* ---------- 侧栏 ---------- */
+  function renderSide(){
+    var host = document.getElementById('sideNav'); if(!host) return;
+    host.innerHTML = visibleGroups().map(function(g){
+      var its = g.items.map(function(t){ return itemHTML(t); }).join('');
+      return '<div class="snav-g' + (closedGroups[g.id] ? ' closed' : '') + '" data-g="' + g.id + '">' +
+        '<button class="snav-ghead" data-ghead="' + g.id + '" aria-expanded="' + (closedGroups[g.id]?'false':'true') + '">' +
+          '<span class="g-ico">' + ic(g.icon) + '</span><span class="g-label">' + g.label + '</span>' +
+          '<span class="g-cnt">' + g.items.length + '</span>' +
+          '<svg class="g-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg>' +
+        '</button>' +
+        '<div class="snav-items">' + its + '</div>' +
+        '<div class="snav-fly"><div class="snav-fly-t">' + g.label + ' · ' + g.items.length + ' 个模块</div>' + its + '</div>' +
+      '</div>';
+    }).join('');
+    var active = currentTab();
+    if(active) highlight(active);
+  }
+
+  /* ---------- 手机底栏 ---------- */
+  var MNAV = [
+    {k:'rank', label:'榜单', icon:'rank'},
+    {k:'pick', label:'选股', icon:'g_pick'},
+    {k:'watch', label:'自选', icon:'watch'},
+    {k:'review', label:'复盘', icon:'review'},
+    {k:'more', label:'更多', icon:'g_more'}
+  ];
+  function renderMnav(){
+    var host = document.getElementById('mnav'); if(!host) return;
+    host.innerHTML = MNAV.map(function(m){
+      return '<button class="mnav-item" data-mnav="' + m.k + '">' + ic(m.icon) + '<span>' + m.label + '</span></button>';
+    }).join('');
+  }
+
+  /* ---------- 更多弹层 ---------- */
+  function renderMore(){
+    var host = document.getElementById('moreBody'); if(!host) return;
+    var groups = visibleGroups(), n = 0;
+    host.innerHTML = groups.map(function(g){
+      n += g.items.length;
+      return '<div class="mgroup"><div class="mgroup-h">' + ic(g.icon) + '<span>' + g.label + '</span></div>' +
+        '<div class="mgrid">' + g.items.map(function(t){
+          var m = META[t]; if(!m) return '';
+          return '<button class="mgrid-item" data-tab="' + t + '">' + ic(m.icon) +
+            lockTag(t) + '<span class="mg-lb">' + m.name + '</span></button>';
+        }).join('') + '</div></div>';
+    }).join('');
+    var c = document.getElementById('moreCount'); if(c) c.textContent = n;
+    var active = currentTab(); if(active) highlight(active);
+  }
+
+  function renderAll(){ renderSide(); renderMnav(); renderMore(); }
+
+  function currentTab(){
+    var b = document.querySelector('.tabs button.on');
+    return b ? b.dataset.tab : null;
+  }
+
+  function groupOf(tab){
+    for(var i=0;i<GROUPS.length;i++){ if(GROUPS[i].items.indexOf(tab)>=0) return GROUPS[i].id; }
+    return null;
+  }
+
+  /* ---------- 高亮 ---------- */
+  function highlight(tab){
+    document.querySelectorAll('.snav-item').forEach(function(el){
+      el.classList.toggle('on', el.dataset.tab === tab);
+    });
+    document.querySelectorAll('.mgrid-item').forEach(function(el){
+      el.classList.toggle('on', el.dataset.tab === tab);
+    });
+    var g = groupOf(tab);
+    document.querySelectorAll('.snav-g').forEach(function(el){
+      el.classList.toggle('has-on', el.dataset.g === g);
+    });
+    var mk = (tab==='rank') ? 'rank' : (g==='pick' ? 'pick' : (tab==='watch' ? 'watch' : (tab==='review'||tab==='rvhist' ? 'review' : null)));
+    document.querySelectorAll('.mnav-item').forEach(function(el){
+      el.classList.toggle('on', el.dataset.mnav === mk);
+    });
+  }
+
+  /* ---------- 折叠 / 展开 ---------- */
+  function setMini(mini, save){
+    document.body.classList.toggle('side-mini', !!mini);
+    var t = document.getElementById('sideToggle');
+    if(t){
+      t.textContent = mini ? '»' : '«';
+      t.setAttribute('aria-expanded', mini ? 'false' : 'true');
+      t.title = mini ? '展开侧栏' : '折叠侧栏';
+    }
+    if(save !== false) lsSet(LS_SIDE, mini ? 'mini' : 'full');
+    resizeCharts();
+  }
+  function resizeCharts(){
+    var run = function(){
+      try{
+        Object.keys(state.charts || {}).forEach(function(k){
+          var c = state.charts[k];
+          if(c && typeof c.resize === 'function') c.resize();
+        });
+      }catch(e){}
+    };
+    run();
+    [80, 160, 240, 320].forEach(function(t){ setTimeout(run, t); });
+  }
+  window.addEventListener('resize', function(){ resizeCharts(); }, {passive:true});
+
+  /* ---------- 事件 ---------- */
+  function bind(){
+    var side = document.getElementById('side');
+    if(side){
+      side.addEventListener('click', function(ev){
+        var head = ev.target.closest && ev.target.closest('.snav-ghead');
+        if(head){
+          var g = head.parentElement;
+          if(document.body.classList.contains('side-mini')){
+            // 图标栏：点击固定/取消飞出菜单
+            var open = g.classList.contains('fly-open');
+            document.querySelectorAll('.snav-g.fly-open').forEach(function(x){ x.classList.remove('fly-open'); });
+            if(!open) g.classList.add('fly-open');
+          }else{
+            var id = g.dataset.g;
+            if(closedGroups[id]) delete closedGroups[id]; else closedGroups[id] = 1;
+            g.classList.toggle('closed', !!closedGroups[id]);
+            head.setAttribute('aria-expanded', closedGroups[id] ? 'false' : 'true');
+            lsSet(LS_GROUPS, JSON.stringify(Object.keys(closedGroups)));
+          }
+          return;
+        }
+        var item = ev.target.closest && ev.target.closest('.snav-item');
+        if(item && item.dataset.tab){
+          document.querySelectorAll('.snav-g.fly-open').forEach(function(x){ x.classList.remove('fly-open'); });
+          switchTab(item.dataset.tab);
+        }
+      });
+    }
+    var tg = document.getElementById('sideToggle');
+    if(tg) tg.onclick = function(){ setMini(!document.body.classList.contains('side-mini')); };
+
+    var mn = document.getElementById('mnav');
+    if(mn) mn.addEventListener('click', function(ev){
+      var b = ev.target.closest && ev.target.closest('.mnav-item'); if(!b) return;
+      var k = b.dataset.mnav;
+      if(k === 'more'){ openMore(); return; }
+      if(k === 'pick'){ switchTab(lsGet(LS_PICK, 'newbie')); return; }
+      switchTab(k);
+    });
+
+    var sheet = document.getElementById('moreSheet');
+    if(sheet){
+      sheet.addEventListener('click', function(ev){
+        if(ev.target === sheet || ev.target.id === 'moreMask' || ev.target.id === 'moreClose'){ closeMore(); return; }
+        var it = ev.target.closest && ev.target.closest('.mgrid-item');
+        if(it && it.dataset.tab){ closeMore(); switchTab(it.dataset.tab); }
+      });
+    }
+    var mt = document.getElementById('moreTheme');
+    if(mt) mt.onclick = function(){ if(typeof toggleTheme === 'function') toggleTheme(); };
+    var mu = document.getElementById('moreUser');
+    if(mu) mu.onclick = function(){
+      closeMore();
+      if(window.authState && authState.user){ switchTab('watch'); }
+      else if(typeof openAuth === 'function') openAuth('login');
+    };
+
+    var st = document.getElementById('sideTheme');
+    if(st) st.onclick = function(){ if(typeof toggleTheme === 'function') toggleTheme(); };
+    var su = document.getElementById('sideUser');
+    if(su) su.onclick = function(){
+      if(window.authState && authState.user){ switchTab('watch'); }
+      else if(typeof openAuth === 'function') openAuth('login');
+    };
+
+    var cb = document.getElementById('cmdkBtn');
+    if(cb) cb.onclick = function(){ if(window.openCommandPalette) window.openCommandPalette(); };
+    var mb = document.getElementById('mobSearchBtn');
+    if(mb) mb.onclick = function(){ if(window.openCommandPalette) window.openCommandPalette(); };
+
+    document.addEventListener('keydown', function(e){
+      if(e.key === 'Escape'){
+        closeMore();
+        document.querySelectorAll('.snav-g.fly-open').forEach(function(x){ x.classList.remove('fly-open'); });
+      }
+    });
+  }
+
+  var moreOpen = false;
+  function openMore(){
+    var s = document.getElementById('moreSheet'); if(!s) return;
+    moreOpen = true; s.classList.add('on'); s.setAttribute('aria-hidden','false');
+    document.body.style.overflow = 'hidden';
+  }
+  function closeMore(){
+    var s = document.getElementById('moreSheet'); if(!s || !moreOpen) return;
+    moreOpen = false; s.classList.remove('on'); s.setAttribute('aria-hidden','true');
+    document.body.style.overflow = '';
+  }
+  window.closeMoreSheet = closeMore;
+
+  /* ---------- 主题 / 登录态同步 ---------- */
+  function syncTheme(){
+    var cur = document.documentElement.dataset.theme || 'light';
+    var map = {light:'moon', dark:'glass', glass:'sun'};
+    var name = {light:'夜间', dark:'玻璃', glass:'白天'};
+    var ico = document.getElementById('sideThemeIco');
+    if(ico) ico.innerHTML = ic(map[cur] || 'moon');
+    var lb = document.getElementById('sideThemeLb');
+    if(lb) lb.textContent = '主题 · ' + (name[cur] || '白天');
+    var mt = document.getElementById('moreTheme');
+    if(mt) mt.textContent = '切换到' + (name[cur] || '白天');
+  }
+  function syncAuth(){
+    var u = window.authState && authState.user;
+    var av = document.getElementById('sideUserAv');
+    var lb = document.getElementById('sideUserLb');
+    if(av) av.textContent = u ? ((u.display || u.username || '?').slice(0,1).toUpperCase()) : '游';
+    if(lb) lb.textContent = u ? (u.display || u.username) : '登录 / 注册';
+    var mu = document.getElementById('moreUser');
+    if(mu) mu.textContent = u ? '进入我的自选' : '登录 / 注册';
+    renderAll();   // 🔒 跟随登录态
+  }
+
+  /* ---------- 对外 ---------- */
+  window.NavUI = {
+    render: renderAll,
+    highlight: highlight,
+    onTab: function(tab){
+      if(tab === 'stock' || tab) { /* noop */ }
+      var g = groupOf(tab);
+      if(g === 'pick') lsSet(LS_PICK, tab);
+      try{
+        var arr = JSON.parse(lsGet(LS_RECENT, '[]')) || [];
+        arr = arr.filter(function(x){ return x !== tab; });
+        arr.unshift(tab);
+        lsSet(LS_RECENT, JSON.stringify(arr.slice(0, 6)));
+      }catch(e){}
+      closeMore();
+      document.querySelectorAll('.snav-g.fly-open').forEach(function(x){ x.classList.remove('fly-open'); });
+      highlight(tab);
+    },
+    refreshLocks: function(){ renderAll(); },
+    syncTheme: syncTheme,
+    syncAuth: syncAuth,
+    resizeCharts: resizeCharts,
+    openMore: openMore,
+    closeMore: closeMore,
+    ic: ic
+  };
+
+  renderAll();
+  var stored = lsGet(LS_SIDE, null);
+  if(stored === 'mini') setMini(true, false);
+  else if(stored === 'full') setMini(false, false);
+  else setMini(window.innerWidth <= 1280, false);
+  bind();
+  syncTheme(); syncAuth();
+
+  // 侧栏宽度变化（展开/折叠、窗口 resize）时让图表跟着 resize，
+  // 避免 echarts 停留在旧宽度被拉伸
+  if(window.ResizeObserver){
+    var raf = 0, wrap = document.querySelector('.wrap');
+    if(wrap){
+      new ResizeObserver(function(){
+        cancelAnimationFrame(raf);
+        raf = requestAnimationFrame(function(){ resizeCharts(); });
+      }).observe(wrap);
+    }
+  }
+  // 主题按钮每次点击后同步侧栏文案（toggleTheme 在别处定义）
+  var tb = document.getElementById('themeBtn');
+  if(tb) tb.addEventListener('click', function(){ setTimeout(syncTheme, 0); });
+})();
+</script>
+
 <!-- Task#99 命令面板(Cmd+K) + 沪深交易时段时钟 入口 -->
 <div id="cmdPalette" class="cmdp" hidden>
   <div class="cmdp-box">
@@ -16963,24 +17638,37 @@ syncHeaderVar();
   var items=[], active=0, searchTimer=null;
 
   function visibleTabs(){
+    // 与侧栏 / 底栏同源：顺序、图标、🔒 都取 window.NAV
     var out=[];
-    document.querySelectorAll('.tabs button[data-tab]').forEach(function(b){
-      if(b.offsetParent===null) return;   // 隐藏的(hot/moves/admin未登录)跳过
-      out.push({tab:b.dataset.tab, name:(b.textContent||'').replace(/\s+/g,'').trim()});
+    var nav = window.NAV;
+    if(!nav) return out;
+    var adm = document.getElementById('tabBtnAdmin');
+    nav.groups.forEach(function(g){
+      g.items.forEach(function(t){
+        var m = nav.meta[t]; if(!m) return;
+        if(t==='admin' && (!adm || adm.style.display==='none')) return;
+        out.push({tab:t, name:m.name, group:g.label, icon:m.icon,
+                  locked: !!(nav.locked[t] && !(window.authState && authState.user))});
+      });
     });
     return out;
   }
   function tabItems(q){
     q=(q||'').trim().toLowerCase();
-    return visibleTabs().filter(function(it){ return !q || it.name.toLowerCase().indexOf(q)>=0; })
-      .map(function(it){ return {kind:'tab',tab:it.tab,name:it.name,ico:'📑',sub:''}; });
+    return visibleTabs().filter(function(it){
+      return !q || it.name.toLowerCase().indexOf(q)>=0 || it.group.indexOf(q)>=0 || it.tab.indexOf(q)>=0;
+    }).map(function(it){
+      return {kind:'tab',tab:it.tab,name:it.name,group:it.group,icon:it.icon,locked:it.locked,
+              svg:(window.NavUI?NavUI.ic(it.icon):''), sub:it.group + (it.locked?' · 🔒':'')};
+    });
   }
   function stockItems(q,cb){
     q=(q||'').trim();
     if(q.length<1){ cb([]); return; }
     fetch('/api/search?q='+encodeURIComponent(q)).then(function(r){return r.json();}).then(function(d){
       cb((d.items||d.results||[]).slice(0,8).map(function(x){
-        return {kind:'stock',code:x.code,name:x.name||x.code,ico:'🔍',sub:x.code};
+        return {kind:'stock',code:x.code,name:x.name||x.code,
+                svg:(window.NavUI?NavUI.ic('search'):''), sub:x.code};
       }));
     }).catch(function(){ cb([]); });
   }
@@ -16995,7 +17683,7 @@ syncHeaderVar();
       gs.forEach(function(it){
         var d=document.createElement('div');
         d.className='cmdp-item'+(idx===active?' active':'');
-        d.innerHTML='<span class="mc-ico">'+it.ico+'</span><span class="mc-name">'+esc(it.name)+'</span>'+(it.sub?'<span class="mc-sub">'+esc(it.sub)+'</span>':'');
+        d.innerHTML='<span class="mc-ico">'+(it.svg||it.ico||'')+'</span><span class="mc-name">'+esc(it.name)+'</span>'+(it.sub?'<span class="mc-sub">'+esc(it.sub)+'</span>':'');
         d.dataset.idx=idx;
         d.onmouseenter=function(){ active=idx; markActive(); };
         d.onclick=function(){ choose(idx); };
@@ -17025,6 +17713,7 @@ syncHeaderVar();
   function openCmd(){ pal.hidden=false; inp.value=''; active=0; rebuild(''); inp.focus(); }
   function closeCmd(){ pal.hidden=true; }
   function toggleCmd(){ pal.hidden?openCmd():closeCmd(); }
+  window.openCommandPalette = openCmd;
 
   inp.addEventListener('input',function(){
     active=0; clearTimeout(searchTimer);
@@ -17408,21 +18097,7 @@ bindBatchBar('screenBatch', 'screen');
    P0-8 手机端：搜索收成图标 + 自动刷新同步到抽屉 + 宽表横滚增强
    ========================================================================= */
 (function(){
-  var mb = $('mobSearchBtn'), sb = document.querySelector('.searchbox'), q = $('q');
-  if(mb && sb){
-    mb.onclick = function(){
-      var on = document.body.classList.toggle('msearch-on');
-      if(on && q) setTimeout(function(){ q.focus(); }, 60);
-    };
-    document.addEventListener('click', function(ev){
-      if(!document.body.classList.contains('msearch-on')) return;
-      if(sb.contains(ev.target) || mb.contains(ev.target)) return;
-      document.body.classList.remove('msearch-on');
-    });
-    document.addEventListener('keydown', function(ev){
-      if(ev.key === 'Escape') document.body.classList.remove('msearch-on');
-    });
-  }
+  /* 手机搜索图标由 NavUI 绑定到命令面板，这里不再重复绑定 */
   var a = $('autoRef'), b = $('autoRefM');
   if(a && b){
     b.checked = a.checked;
