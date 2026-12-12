@@ -2007,7 +2007,10 @@ body.side-mini .side-btn .s-lb{display:none}
 .cmdp-box{width:min(640px,94vw);border-radius:16px;box-shadow:0 24px 70px rgba(16,24,40,.28)}
 .cmdp-top{display:flex;align-items:center;gap:10px;padding:0 16px;border-bottom:1px solid var(--line2)}
 .cmdp-top svg{width:18px;height:18px;color:var(--tx3);flex:none}
-.cmdp-input{flex:1;padding:16px 0;font-size:15px;color:var(--tx);background:transparent;font-family:inherit}
+.cmdp-input{flex:1;padding:16px 0;font-size:15px;color:var(--tx);background:transparent;font-family:inherit;
+  border:0!important;box-shadow:none!important;outline:none!important;border-radius:0!important}
+.cmdp-cancel{display:none;flex:none;border:0;background:none;color:var(--accent);font-family:inherit;font-size:14px;padding:0 4px;cursor:pointer}
+.cmdp-input::placeholder{color:var(--tx3)}
 .cmdp-esc{flex:none;font-size:11px;color:var(--tx3);border:1px solid var(--line);border-radius:6px;
   padding:2px 6px;background:var(--bg2);font-family:inherit}
 .cmdp-list{max-height:min(56vh,460px);padding:6px 8px 10px}
@@ -2019,11 +2022,24 @@ body.side-mini .side-btn .s-lb{display:none}
 .cmdp-item.active{background:var(--grad-soft);color:var(--accent)}
 .cmdp-item.active .mc-ico{color:var(--accent)}
 .cmdp-item .mc-tag{font-size:10.5px;color:var(--tx3);border:1px solid var(--line);border-radius:5px;padding:0 5px}
+@media(max-width:900px){
+  /* 手机端可点区域统一 ≥44px（导航/弹层优先，正文按钮同步抬高） */
+  .sheet-close{width:44px;height:44px}
+  .mgrid-item{min-height:64px}
+  .mnav-item{height:50px;min-height:50px}
+  .btn{min-height:44px}
+  .toc button{min-height:44px}
+  .side-btn,.snav-item{min-height:44px}
+  .cmdp-item{min-height:44px}
+}
 @media(max-width:640px){
   .cmdp{padding-top:0;align-items:stretch}
   .cmdp-box{width:100vw;height:100dvh;max-height:none;border-radius:0;border:0;display:flex;flex-direction:column}
   .cmdp-list{flex:1;max-height:none}
   .cmdp-input{font-size:16px}
+  .cmdp-esc{display:none}
+  .cmdp-cancel{display:inline-block}
+  .cmdp-list{padding-bottom:30px}
 }
 
 /* ---------------- 白天主题 B 风格（新默认） ---------------- */
@@ -17483,8 +17499,13 @@ syncHeaderVar();
 
 <!-- Task#99 命令面板(Cmd+K) + 沪深交易时段时钟 入口 -->
 <div id="cmdPalette" class="cmdp" hidden>
-  <div class="cmdp-box">
-    <input id="cmdInput" class="cmdp-input" placeholder="跳转到页面，或搜股票代码/名称  (↑↓ 选择 · Enter 打开 · Esc 关闭)">
+  <div class="cmdp-box" role="dialog" aria-label="命令面板">
+    <div class="cmdp-top">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+      <input id="cmdInput" class="cmdp-input" placeholder="搜索模块或股票，如 国家 / 600519" autocomplete="off">
+      <kbd class="cmdp-esc">Esc</kbd>
+      <button class="cmdp-cancel" id="cmdCancel">取消</button>
+    </div>
     <div id="cmdList" class="cmdp-list"></div>
   </div>
 </div>
@@ -17653,14 +17674,24 @@ syncHeaderVar();
     });
     return out;
   }
+  function mk(it){
+    return {kind:'tab',tab:it.tab,name:it.name,group:it.group,icon:it.icon,locked:it.locked,
+            svg:(window.NavUI?NavUI.ic(it.icon):''), sub:it.group};
+  }
   function tabItems(q){
     q=(q||'').trim().toLowerCase();
-    return visibleTabs().filter(function(it){
-      return !q || it.name.toLowerCase().indexOf(q)>=0 || it.group.indexOf(q)>=0 || it.tab.indexOf(q)>=0;
-    }).map(function(it){
-      return {kind:'tab',tab:it.tab,name:it.name,group:it.group,icon:it.icon,locked:it.locked,
-              svg:(window.NavUI?NavUI.ic(it.icon):''), sub:it.group + (it.locked?' · 🔒':'')};
+    var out=[];
+    visibleTabs().forEach(function(it){
+      if(q && it.name.toLowerCase().indexOf(q)<0 && it.group.indexOf(q)<0 && it.tab.indexOf(q)<0) return;
+      out.push(mk(it));
     });
+    return out;
+  }
+  function recentTabs(){
+    var ids=[];
+    try{ ids=JSON.parse(localStorage.getItem('npRecent')||'[]')||[]; }catch(e){}
+    var map={}; visibleTabs().forEach(function(v){ map[v.tab]=v; });
+    return ids.filter(function(t){ return !!map[t]; }).map(function(t){ return mk(map[t]); });
   }
   function stockItems(q,cb){
     q=(q||'').trim();
@@ -17674,26 +17705,35 @@ syncHeaderVar();
   }
   function render(){
     listEl.innerHTML='';
-    if(!items.length){ var e=document.createElement('div'); e.className='cmdp-empty'; e.textContent='没有匹配项'; listEl.appendChild(e); return; }
-    var idx=0;
-    [['页面','tab'],['股票','stock']].forEach(function(g){
-      var gs=items.filter(function(i){return i.kind===g[1];});
-      if(!gs.length) return;
-      var gh=document.createElement('div'); gh.className='cmdp-group'; gh.textContent=g[0]; listEl.appendChild(gh);
-      gs.forEach(function(it){
-        var d=document.createElement('div');
-        d.className='cmdp-item'+(idx===active?' active':'');
-        d.innerHTML='<span class="mc-ico">'+(it.svg||it.ico||'')+'</span><span class="mc-name">'+esc(it.name)+'</span>'+(it.sub?'<span class="mc-sub">'+esc(it.sub)+'</span>':'');
-        d.dataset.idx=idx;
-        d.onmouseenter=function(){ active=idx; markActive(); };
-        d.onclick=function(){ choose(idx); };
-        listEl.appendChild(d); idx++;
-      });
+    if(!items.length){
+      var e=document.createElement('div'); e.className='cmdp-empty';
+      e.textContent=inp.value.trim()?'没有匹配的模块或股票':'输入模块名 / 股票代码，或用 ↑↓ 选择';
+      listEl.appendChild(e); return;
+    }
+    var idx=0, lastGroup='';
+    items.forEach(function(it){
+      var g = it.head || (it.kind==='stock' ? '股票' : (it.group || '模块'));
+      if(g !== lastGroup){
+        var gh=document.createElement('div'); gh.className='cmdp-group'; gh.textContent=g;
+        listEl.appendChild(gh); lastGroup=g;
+      }
+      var d=document.createElement('div');
+      d.className='cmdp-item'+(idx===active?' active':'');
+      d.innerHTML='<span class="mc-ico">'+(it.svg||'')+'</span>'+
+        '<span class="mc-name">'+esc(it.name)+'</span>'+
+        (it.kind==='tab' && it.locked?'<span class="mc-tag">🔒</span>':'')+
+        (it.sub?'<span class="mc-sub">'+esc(it.sub)+'</span>':'');
+      d.dataset.idx=idx;
+      d.onmouseenter=(function(i){ return function(){ active=i; markActive(); }; })(idx);
+      d.onclick=(function(i){ return function(){ choose(i); }; })(idx);
+      listEl.appendChild(d); idx++;
     });
   }
   function markActive(){
     Array.prototype.forEach.call(listEl.querySelectorAll('.cmdp-item'),function(d){
-      d.classList.toggle('active', +d.dataset.idx===active);
+      var on = +d.dataset.idx===active;
+      d.classList.toggle('active', on);
+      if(on && d.scrollIntoView) d.scrollIntoView({block:'nearest'});
     });
   }
   function syncActive(){ if(active>=items.length) active=Math.max(0,items.length-1); markActive(); }
@@ -17702,19 +17742,34 @@ syncHeaderVar();
     items=tabItems(q).concat(stocks); render(); syncActive();
   }
   function rebuild(q){                 // 页面过滤即时（Enter 永远基于当前输入），股票搜索防抖后补
-    items=tabItems(q); render(); syncActive();
+    q=(q||'').trim();
+    if(!q){
+      var rec = recentTabs();
+      var seen = {}; rec.forEach(function(r){ seen[r.tab]=1; r.head='最近使用'; });
+      var rest = tabItems('').filter(function(t){ return !seen[t.tab]; });
+      items = rec.concat(rest);
+    }else{
+      items = tabItems(q);
+    }
+    render(); syncActive();
   }
   function choose(i){
     var it=items[i]; if(!it) return;
     closeCmd();
-    if(it.kind==='tab'){ var btn=document.querySelector('.tabs button[data-tab="'+it.tab+'"]'); if(btn) btn.click(); }
+    if(it.kind==='tab'){ if(typeof switchTab==='function') switchTab(it.tab); }
     else if(it.kind==='stock'){ if(typeof openStock==='function') openStock(it.code); }
   }
-  function openCmd(){ pal.hidden=false; inp.value=''; active=0; rebuild(''); inp.focus(); }
-  function closeCmd(){ pal.hidden=true; }
+  function openCmd(){
+    pal.hidden=false; inp.value=''; active=0; rebuild('');
+    document.body.style.overflow='hidden';
+    setTimeout(function(){ inp.focus(); }, 20);
+  }
+  function closeCmd(){ pal.hidden=true; document.body.style.overflow=''; }
   function toggleCmd(){ pal.hidden?openCmd():closeCmd(); }
   window.openCommandPalette = openCmd;
 
+  var cc = document.getElementById('cmdCancel');
+  if(cc) cc.onclick = closeCmd;
   inp.addEventListener('input',function(){
     active=0; clearTimeout(searchTimer);
     rebuild(inp.value);
