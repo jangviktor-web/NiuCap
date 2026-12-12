@@ -9673,7 +9673,8 @@ function loadReviewHist(){
     }
     var h = '<div class="bbnote" style="margin-bottom:8px">📌 存档是当天 15:05 固化的快照，' +
       'AI 正文按那组数字生成，<b>保持原样不改</b>；每条下面一行的「重算」是按本地日线收盘价 × ' +
-      '交易所涨停价（主板10%/双创20%/北交所30%）重算的对照值，差额即供应商收盘后修订。</div>' +
+      '交易所涨停价（主板10%/双创20%/北交所30%）重算的对照值，供应商已发布修订的交易日以修订值为准，' +
+      '差额即供应商收盘后修订。</div>' +
       '<div class="bbgrp" style="grid-template-columns:1fr">';
     items.forEach(function(x){
       h += '<div class="bbdim rv2" style="cursor:pointer" onclick="_rvOpenHist(\'' + x.date + '\',this)">' +
