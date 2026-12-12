@@ -17472,9 +17472,19 @@ syncHeaderVar();
     render: renderAll,
     highlight: highlight,
     onTab: function(tab){
-      if(tab === 'stock' || tab) { /* noop */ }
       var g = groupOf(tab);
       if(g === 'pick') lsSet(LS_PICK, tab);
+      // 当前模块所在组必须展开（从命令面板/深链进入时也能看到高亮）
+      if(g && closedGroups[g]){
+        delete closedGroups[g];
+        var gEl = document.querySelector('.snav-g[data-g="' + g + '"]');
+        if(gEl){
+          gEl.classList.remove('closed');
+          var hd = gEl.querySelector('.snav-ghead');
+          if(hd) hd.setAttribute('aria-expanded', 'true');
+        }
+        lsSet(LS_GROUPS, JSON.stringify(Object.keys(closedGroups)));
+      }
       try{
         var arr = JSON.parse(lsGet(LS_RECENT, '[]')) || [];
         arr = arr.filter(function(x){ return x !== tab; });
@@ -17484,6 +17494,9 @@ syncHeaderVar();
       closeMore();
       document.querySelectorAll('.snav-g.fly-open').forEach(function(x){ x.classList.remove('fly-open'); });
       highlight(tab);
+      // 高亮项若在侧栏可视区外，滚动到可视区（只动侧栏，不动页面）
+      var on = document.querySelector('.snav-g[data-g="' + g + '"] .snav-items .snav-item.on');
+      if(on && on.scrollIntoView) on.scrollIntoView({block:'nearest'});
     },
     refreshLocks: function(){ renderAll(); },
     syncTheme: syncTheme,
