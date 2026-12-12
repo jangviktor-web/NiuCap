@@ -208,6 +208,18 @@ def availability(pool: str = "000300") -> Dict[str, Any]:
     一个看起来很正常的数字，用户无法从结果本身判断它是不是噪声；而在入口
     处明说「不够」，用户至少知道该去补数据而不是信一个假信号。
     """
+    # 「全部」是四大指数合并池（约 3800 只）。evaluate 要构 (T,N) 浮点矩阵，
+    # 3800 只 × 3000 日 ≈ 600MB+，不是「截面不足」而是根本不该在这里跑。
+    # 明确拒绝并给出可执行建议，比让用户选完再等 409 好。
+    if str(pool).lower() in ("all", "全部"):
+        return {"ok": False,
+                "reason": "「全部」是四大指数合并池（约 3800 只），横截面矩阵约 600MB，"
+                          "超出因子检验的内存上限。请选择单个指数池（沪深300/中证500/"
+                          "中证1000/中证2000）。",
+                "hint": "合并池不支持，请选单个指数池",
+                "required_days": MIN_SERIES,
+                "cross_ok_days": 0, "days": 0, "span": ["", ""],
+                "codes_in_db": 0, "pool": "全部（四大指数合并）"}
     try:
         st = pool_stats(pool)
     except ValueError as e:

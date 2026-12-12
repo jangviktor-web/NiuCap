@@ -274,6 +274,12 @@ def parse_screener_conditions(text: str) -> Dict[str, Any]:
     # 按位置排序，每个字段取 [自己, 下一个字段) 为窗口，避免跨字段串味
     mentions.sort(key=lambda x: x[1])
     conditions: List[Dict[str, Any]] = []
+    unidentified: List[str] = []      # 提到了可筛字段、但没解析出条件的片段
+
+    def _snip(a: int, b: int) -> str:
+        seg = re.split(r"[，,；;。！!？?]", raw[a:b])[0]
+        return seg.strip(" ，,；;。、:：")[:24]
+
     for idx, (field, pos) in enumerate(mentions):
         nxt = mentions[idx + 1][1] if idx + 1 < len(mentions) else len(low)
         win = low[pos:nxt]
@@ -288,6 +294,7 @@ def parse_screener_conditions(text: str) -> Dict[str, Any]:
         rng = _extract_range(win)
         # 既无算子关键词、也无 "num 到 num" 区间 → 这条字段无法构成条件，跳过
         if op is None and rng is None:
+            unidentified.append(_snip(pos, nxt))
             continue
         fkind = screen_dsl.FIELDS[field].kind
         try:
@@ -356,6 +363,15 @@ def parse_screener_conditions(text: str) -> Dict[str, Any]:
             conditions.append(cond)
         except (ValueError, KeyError):
             continue
+
+    # 提到了字段却没解析出条件的片段：明确告知，不静默丢弃
+    if unidentified:
+        uniq_u: List[str] = []
+        for u in unidentified:
+            if u and u not in uniq_u:
+                uniq_u.append(u)
+        unsupported.append("「" + "」「".join(uniq_u[:3]) + "」未能识别为可筛选条件（当前支持"
+                           "市盈率/市净率/换手率/涨跌幅/成交额/成交量/市值/股价等快照字段的大小与区间比较）")
 
     # 去重（同 field+op+value）；低估值补的 gt0 与显式 gt0 自然合并
     seen = set()
