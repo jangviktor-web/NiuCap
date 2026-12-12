@@ -1923,9 +1923,9 @@ body.side-mini .side-btn .s-lb{display:none}
   font-family:inherit;font-size:14px;min-width:44px;min-height:44px}
 .tb-ic:hover{background:var(--bg2);color:var(--tx)}
 .tb-ic svg{width:19px;height:19px}
-#themeBtn{border-color:var(--line);width:auto;min-width:auto;padding:0 12px;gap:6px;white-space:nowrap}
+#themeBtn{border-color:var(--line);width:auto;min-width:auto;padding:0 12px;gap:6px;white-space:nowrap;display:none}
 #themeBtn .tlbl{font-size:12.5px;margin-left:0}
-@media(max-width:900px){#themeBtn{width:44px;padding:0}}
+@media(max-width:900px){#themeBtn{width:44px;padding:0;display:inline-flex;border-color:transparent}}
 .uarea{display:flex;align-items:center;gap:8px}
 .uarea .ubtn{height:38px;padding:0 14px;border-radius:10px;border:1px solid var(--line);
   background:var(--card);color:var(--tx2);font-size:13px;cursor:pointer;font-family:inherit;white-space:nowrap}
@@ -1943,7 +1943,7 @@ body.side-mini .side-btn .s-lb{display:none}
   body{padding-left:0;padding-bottom:calc(64px + env(safe-area-inset-bottom,0px))}
   #side{display:none!important}
   #topbar{height:56px;padding:0 10px;gap:6px;flex-wrap:nowrap}
-  #topbar .logo{display:flex;flex:1;min-width:0;font-size:15px;gap:6px}
+  #topbar .logo{display:flex;flex:1;min-width:0;font-size:20px;font-weight:700;gap:6px;letter-spacing:-.2px}
   #topbar .logo small{display:none}
   #topbar .logo .lgtxt{overflow:hidden;text-overflow:ellipsis}
   #topbar .logo .lgfull{display:inline}
@@ -2066,10 +2066,30 @@ body.side-mini .side-btn .s-lb{display:none}
 :root[data-theme="light"] .btn.pri{background:var(--grad);border-color:transparent;color:#fff}
 :root[data-theme="light"] .btn.pri:hover{filter:brightness(1.05)}
 :root[data-theme="light"] table th{background:#eef0f6;color:var(--tx2);font-weight:600}
-:root[data-theme="light"] table td{height:40px}
+:root[data-theme="light"] table td{height:40px;padding:8px 12px}
+:root[data-theme="light"] table th{padding:8px 12px}
 :root[data-theme="light"] tbody tr:hover{background:#f6f7fc}
 :root[data-theme="light"] .tabs button.on{color:var(--accent);border-bottom-color:var(--accent)}
 :root[data-theme="light"] .hbadge.ok{background:#fff;border-color:var(--line)}
+
+/* B 风格：字阶与数字 */
+:root[data-theme="light"]{font-variant-numeric:tabular-nums}
+:root[data-theme="light"] .tempkpi .v{font-size:28px;letter-spacing:-.6px}
+:root[data-theme="light"] .idx .pv{font-size:21px}
+:root[data-theme="light"] .vbox .vl{font-size:26px}
+:root[data-theme="light"] .btkpi .v,
+:root[data-theme="light"] .wfkpi .v{font-size:22px}
+:root[data-theme="light"] .btn.on,
+:root[data-theme="light"] .btn.pri{background:var(--grad);border-color:transparent;color:#fff}
+:root[data-theme="light"] .tag,
+:root[data-theme="light"] .ktag{border-radius:6px}
+@media(max-width:900px){
+  :root[data-theme="light"] .card-b{padding:16px}
+  :root[data-theme="light"] .card-h{padding:14px 16px}
+  :root[data-theme="light"] .tempkpi .v{font-size:23px;letter-spacing:-.3px}
+  :root[data-theme="light"] .idx .pv{font-size:19px}
+  :root[data-theme="light"] .vbox .vl{font-size:20px}
+}
 
 /* 玻璃：只给浮层上模糊；侧栏用高不透明底，避免整页模糊拖 fps */
 :root[data-theme="glass"] #side{background:rgba(250,251,255,.9)}
@@ -5091,9 +5111,11 @@ $('nlScreenInput').addEventListener('keydown', function(e){ if(e.key === 'Enter'
    个股分析
    ========================================================================= */
 function openStock(code){
+  var raw = String(code == null ? '' : code);
   code = normCode(code);          // 统一内部格式（sh600519），兼容上游 600519.SH
   state.stockCode = code;
-  setHash('#stock/' + code);
+  // 深链保持用户写法：#stock/600519 不会被改写成 #stock/sh600519
+  setHash('#stock/' + (/^\d{6}$/.test(raw) ? raw : code));
   syncTabs('stock');
   if(window.NavUI) NavUI.onTab('stock');
   /* 滚到内容顶部，但要减掉吸顶 header 的高度：header 是 position:sticky，
@@ -6871,8 +6893,8 @@ function probeAdmin(){
 }
 function showAdminTab(){
   var b = $('tabBtnAdmin'); if(b) b.style.display = '';
-  // 后台管理显隐后重建手机抽屉清单，使其纳入 admin 模块
-  if(typeof setupNavDrawer !== 'undefined' && setupNavDrawer._rebuild) setupNavDrawer._rebuild();
+  // 后台管理显隐后重建三处导航，使其纳入 admin 模块
+  try{ if(window.NavUI) NavUI.render(); }catch(e){}
 }
 function hideAdminTab(){
   var b = $('tabBtnAdmin');
@@ -17229,7 +17251,7 @@ syncHeaderVar();
     host.innerHTML = visibleGroups().map(function(g){
       var its = g.items.map(function(t){ return itemHTML(t); }).join('');
       return '<div class="snav-g' + (closedGroups[g.id] ? ' closed' : '') + '" data-g="' + g.id + '">' +
-        '<button class="snav-ghead" data-ghead="' + g.id + '" aria-expanded="' + (closedGroups[g.id]?'false':'true') + '">' +
+        '<button class="snav-ghead" data-ghead="' + g.id + '" title="' + g.label + ' · ' + g.items.length + ' 个模块" aria-expanded="' + (closedGroups[g.id]?'false':'true') + '">' +
           '<span class="g-ico">' + ic(g.icon) + '</span><span class="g-label">' + g.label + '</span>' +
           '<span class="g-cnt">' + g.items.length + '</span>' +
           '<svg class="g-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg>' +
@@ -17380,7 +17402,7 @@ syncHeaderVar();
       });
     }
     var mt = document.getElementById('moreTheme');
-    if(mt) mt.onclick = function(){ if(typeof toggleTheme === 'function') toggleTheme(); };
+    if(mt) mt.onclick = function(){ if(typeof toggleTheme === 'function') toggleTheme(); setTimeout(syncTheme, 0); };
     var mu = document.getElementById('moreUser');
     if(mu) mu.onclick = function(){
       closeMore();
@@ -17389,7 +17411,7 @@ syncHeaderVar();
     };
 
     var st = document.getElementById('sideTheme');
-    if(st) st.onclick = function(){ if(typeof toggleTheme === 'function') toggleTheme(); };
+    if(st) st.onclick = function(){ if(typeof toggleTheme === 'function') toggleTheme(); setTimeout(syncTheme, 0); };
     var su = document.getElementById('sideUser');
     if(su) su.onclick = function(){
       if(window.authState && authState.user){ switchTab('watch'); }
