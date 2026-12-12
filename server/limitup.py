@@ -36,8 +36,28 @@ def _is_st(name: str) -> bool:
 
 
 def _trading_day(d: _dt.date) -> bool:
-    # ponytail: 简易交易日历——跳过周末；法定节假日表留空，后续可接交易日历文件
-    return d.weekday() < 5
+    """是否 A 股交易日：跳过周末 + 法定休市日（节假日表见 holidays.py）。
+
+    2026-12-12 修复：旧实现只跳周末，国庆/春节等工作日休市仍被当成交易日，
+    连板页会拿上一交易日的快照硬标成「今天」。
+    """
+    if d.weekday() >= 5:
+        return False
+    try:
+        import holidays as hol
+        return not hol.is_market_holiday(d.isoformat())
+    except Exception:
+        return True
+
+
+def _recent_trading_day(d: _dt.date, span: int = 20) -> _dt.date:
+    """从 d 往前回溯到最近一个交易日（含 d 本身）。"""
+    cur = d
+    for _ in range(span):
+        if _trading_day(cur):
+            return cur
+        cur -= _dt.timedelta(days=1)
+    return d
 
 
 def _today_str() -> str:
@@ -104,16 +124,17 @@ def build_ladder(rows: List[Dict[str, Any]], limit: int = 200,
                 board_cache: Optional[Dict[str, Any]] = None,
                 background: bool = True) -> Dict[str, Any]:
     """今日涨停 + 连板梯队分组 + 连板率。情绪周期由调用方注入 phase。"""
-    date = _today_str()
+    raw_date = _today_str()
+    today = _dt.date.fromisoformat(raw_date)
+    # 非交易日（周末/节假日）回退到最近交易日：行情快照本来就是上一交易日的
+    # 收盘数据，硬标成今天会误导；回退后 date 用真实数据日，并标记 fallback。
+    fallback = not _trading_day(today)
+    date = _recent_trading_day(today).isoformat() if fallback else raw_date
     cache = board_cache if board_cache is not None else get_cached(date)
     if cache is None and not background:
         cache = _compute_board_days(
             mvs.detect_moves(rows, amount_min=0).get("buckets", {}).get("涨停", [])[:limit],
             date)
-
-    if not _trading_day(_dt.date.fromisoformat(date)):
-        return {"date": date, "trading_day": False, "涨停": [], "ladder": {},
-                "rate": None, "max_height": 0, "computing": False, "phase": None}
 
     res = mvs.detect_moves(rows, amount_min=0)
     zt = res["buckets"].get("涨停", [])[:limit]
@@ -141,7 +162,8 @@ def build_ladder(rows: List[Dict[str, Any]], limit: int = 200,
     computing = cache is None and background
     return {"date": date, "trading_day": True, "涨停": zt, "ladder": ladder,
             "rate": rate, "max_height": max_height, "computing": computing,
-            "phase": None}
+            "phase": None, "fallback": fallback,
+            "fallback_from": raw_date if fallback else None}
 
 
 def selfcheck() -> int:

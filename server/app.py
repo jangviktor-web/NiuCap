@@ -52,7 +52,7 @@ _load_env_file()
 
 from fastapi import FastAPI, Query, HTTPException, Body, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 
 import datasource as ds
@@ -100,6 +100,14 @@ app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"], allow_methods=["*"], allow_headers=["*"],
 )
+# P0-5 首屏体积：应用层 gzip。index.html 886KB（内联 JS 约 607KB），
+# 压缩后约 150KB；接口 JSON 也一并受益。后添加的中间件在更外层，
+# 因此它包住 CORS 与静态文件响应。
+try:
+    from starlette.middleware.gzip import GZipMiddleware
+    app.add_middleware(GZipMiddleware, minimum_size=1024, compresslevel=6)
+except Exception as _e:  # 版本不匹配也不该让服务起不来
+    print(f"[gzip] 中间件不可用：{_e}")
 
 # ===========================================================================
 # 全市场快照缓存（后台定时刷新，避免每次请求都全量拉取）
@@ -3264,7 +3272,19 @@ def api_review_analyze():
     import review
     rec = review.daily_record()
     if rec and rec.get("ai"):
-        return dict(rec["ai"], cached=True)
+        # 固化记录里的 warnings 是生成当天的结论；牛熊档位每天都在变，读的时候
+        # 按当天数据重算一次，避免「昨天没矛盾、今天矛盾」却一直显示旧结论。
+        # 只用记录自带的数据 + 已预热的行情缓存，绝不在这里触发一次全量拉取。
+        ai = dict(rec["ai"], cached=True)
+        try:
+            w = review._consistency_warnings(ai, rec.get("data") or {})
+            if w:
+                ai["warnings"] = w
+            else:
+                ai.pop("warnings", None)
+        except Exception as e:
+            print(f"[review] 缓存复盘一致性校验失败（忽略）：{e}")
+        return ai
     d = review.build()
     if not d.get("ok"):
         return {"ok": False, "reason": "复盘数据不可用，无法生成解读"}
@@ -3693,15 +3713,51 @@ def _token_from_request(request: Request) -> str:
     return tok
 
 
+# 2026-12-12 P0：自选 / 监控 / 历史选股与虚拟盘统一登录门控。
+# 放在中间件而不是逐个路由补参数，是因为这三个模块的路由有 20+ 个（含未来新增），
+# 逐个补一定会漏；按前缀一次性拦住，未登录时读写都返回 401。
+# 模块开关仍走 config.need_login()：管理员在后台放开后匿名可继续使用。
+_GATED_PREFIXES = (
+    ("/api/watch/", "watch"),
+    ("/api/alerts", "alerts"),
+    ("/api/screen/history", "history"),
+)
+
+
+def _gate_module_of(path: str) -> Optional[str]:
+    for prefix, mod in _GATED_PREFIXES:
+        if path == prefix or path == prefix.rstrip("/") or path.startswith(prefix):
+            return mod
+    return None
+
+
 @app.middleware("http")
 async def _bind_user(request: Request, call_next):
     """把请求身份注入存储层，使 store 内部自动按用户隔离数据。"""
+    # CORS 预检不带 Cookie，拦成 401 会让跨域请求直接失败
+    if request.method == "OPTIONS":
+        return await call_next(request)
+    u = None
     try:
         u = store.user_by_token(_token_from_request(request))
         store.set_current_user(u["id"] if u else None)
     except Exception:
         store.set_current_user(None)
     try:
+        if not u:
+            mod = _gate_module_of(request.url.path)
+            if mod:
+                try:
+                    import config as _cfg
+                    need = _cfg.need_login(mod)
+                    name = _cfg.module_name(mod)
+                except Exception:
+                    need, name = True, "该功能"
+                if need:
+                    return JSONResponse(
+                        {"detail": f"{name}需要登录后使用", "need_login": True},
+                        status_code=401,
+                    )
         return await call_next(request)
     finally:
         store.set_current_user(None)
@@ -5660,19 +5716,68 @@ def api_gold_quotes():
 # 静态前端
 # ===========================================================================
 
-@app.get("/")
-def root():
+def _head_gzip(path: str, headers: dict, media_type: str = "text/html; charset=utf-8"):
+    """HEAD 的响应没有 body，GZipMiddleware 会跳过压缩，导致 curl -I 看不到
+    content-encoding。这里按 GET 的实际压缩结果回一份「有头无体」的响应，
+    让 HEAD 与 GET 的头一致（长度取压缩后大小）。"""
+    try:
+        import gzip as _gz
+        with open(path, "rb") as f:
+            n = len(_gz.compress(f.read(), 6))
+    except OSError:
+        return None
+    r = Response(status_code=200, media_type=media_type)
+    r.headers.update(headers)
+    r.headers["Content-Encoding"] = "gzip"
+    r.headers["Content-Length"] = str(n)
+    r.headers["Vary"] = "Accept-Encoding"
+    return r
+
+
+@app.api_route("/", methods=["GET", "HEAD"])
+def root(request: Request):
     idx = os.path.join(WEB_DIR, "index.html")
     if os.path.exists(idx):
-        # index.html 是单文件应用，改动频繁。
-        # 不加缓存头时浏览器会按启发式规则缓存，导致改完前端后用户看到旧页面
-        # （表现为「功能没生效」，实际是拿了旧 HTML）。这里强制每次校验。
-        return FileResponse(idx, headers={
-            "Cache-Control": "no-cache, no-store, must-revalidate",
-            "Pragma": "no-cache",
-            "Expires": "0",
-        })
+        # P0-5：从 no-store 改为 no-cache + ETag 条件请求。
+        # 单文件应用改动频繁，必须每次向服务器确认；但「没改」时应回 304，
+        # 而不是把 886KB（gzip 后 ~150KB）重新传一遍。
+        try:
+            st = os.stat(idx)
+            etag = '"%x-%x"' % (int(st.st_mtime), st.st_size)
+        except OSError:
+            etag = None
+        if etag and request.headers.get("if-none-match") == etag:
+            return Response(status_code=304, headers={
+                "ETag": etag,
+                "Cache-Control": "no-cache",
+                "Vary": "Accept-Encoding",
+            })
+        headers = {"Cache-Control": "no-cache"}
+        if etag:
+            headers["ETag"] = etag
+        # HEAD 没有响应体，GZipMiddleware 不会压缩，于是 curl -I 看不到
+        # content-encoding（与 GET 实际行为不一致）。这里显式回一份带 gzip
+        # 头与压缩后长度的空响应，让 HEAD 与 GET 的头保持一致。
+        if request.method == "HEAD" and "gzip" in (request.headers.get("accept-encoding") or ""):
+            r = _head_gzip(idx, headers, "text/html; charset=utf-8")
+            if r is not None:
+                return r
+        return FileResponse(idx, headers=headers)
     return JSONResponse({"ok": True, "msg": "前端未找到"})
+
+
+# P0-5：echarts 是 1.03MB 的纯静态依赖，内容不变就应长缓存。
+# 显式路由注册在 /static 的 mount 之前（路由按注册顺序匹配），
+# 前端引用带 ?v= 版本号，升级时改版本即可破缓存。
+@app.api_route("/static/vendor/echarts.min.js", methods=["GET", "HEAD"])
+def echarts_js(request: Request):
+    p = os.path.join(WEB_DIR, "vendor", "echarts.min.js")
+    hdr = {"Cache-Control": "public, max-age=31536000, immutable"}
+    if request.method == "HEAD" and "gzip" in (request.headers.get("accept-encoding") or ""):
+        r = _head_gzip(p, hdr, "application/javascript; charset=utf-8")
+        if r is not None:
+            return r
+    return FileResponse(p, headers=hdr)
 
 
 if os.path.isdir(WEB_DIR):

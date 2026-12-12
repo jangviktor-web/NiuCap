@@ -62,7 +62,10 @@ def _breadth() -> Dict[str, Any]:
         d = westock.changedist() or {}
         return {"up": d.get("up"), "down": d.get("down"), "flat": d.get("flat"),
                 "up_limit": d.get("up_limit"), "down_limit": d.get("down_limit"),
-                "up_ratio": d.get("up_ratio")}
+                "up_ratio": d.get("up_ratio"),
+                # 量能方向校验要用：当前成交额与环比增减（亿元）。拿不到为 None。
+                "turnover_yi": d.get("turnover_yi"),
+                "turnover_delta_yi": d.get("turnover_delta_yi")}
     except Exception:
         return {}
 
@@ -339,6 +342,106 @@ def _ai_prompt(d: Dict[str, Any], news_lines: List[str]) -> str:
     return "\n".join(L)
 
 
+def _parse_pct_range(txt: Optional[str]):
+    """把「5–7 成」「50%~70%」「七成」解析成 (lo, hi) 小数。解析不了返回 None。"""
+    import re
+    if not txt:
+        return None
+    t = str(txt)
+    cn = {"一": 1, "二": 2, "三": 3, "四": 4, "五": 5,
+          "六": 6, "七": 7, "八": 8, "九": 9, "十": 10}
+    m = re.search(r"([0-9]+(?:\.[0-9]+)?)\s*[%~]?\s*[-–—~至到]\s*([0-9]+(?:\.[0-9]+)?)\s*(成|%)", t)
+    if m:
+        lo, hi, u = float(m.group(1)), float(m.group(2)), m.group(3)
+        k = 10.0 if u == "成" else 100.0
+        return lo / k, hi / k
+    m = re.search(r"([一二三四五六七八九十])\s*[-–—~至到]\s*([一二三四五六七八九十])\s*成", t)
+    if m:
+        return cn.get(m.group(1), 0) / 10.0, cn.get(m.group(2), 0) / 10.0
+    m = re.search(r"([0-9]+(?:\.[0-9]+)?)\s*(成|%)", t)
+    if m:
+        v = float(m.group(1)) / (10.0 if m.group(2) == "成" else 100.0)
+        return v, v
+    m = re.search(r"([一二三四五六七八九十])\s*成", t)
+    if m:
+        v = cn.get(m.group(1), 0) / 10.0
+        return v, v
+    return None
+
+
+def _band_if_cached():
+    """牛熊档位：只在行情缓存已热时取，绝不在复盘接口里触发一次全量拉取。
+
+    market_overview() 冷启动要跑 CLI（几十秒到几分钟）。复盘页打开时先请求
+    /api/review（会预热缓存），随后 /api/review/analyze 才能免费拿到档位；
+    直接单独命中 analyze 时宁可不加这条提示，也不把接口拖死。
+    """
+    try:
+        import bullbear
+        import westock
+        if westock._cache_get("mktov", 300) is None:
+            return None
+        bb = bullbear.score(westock.market_overview())
+        return bb.get("band") if bb.get("ok") else None
+    except Exception:
+        return None
+
+
+def _consistency_warnings(out: Dict[str, Any], d: Dict[str, Any]) -> List[str]:
+    """AI 复盘生成后的数字一致性校验（P0-4②）。
+
+    只做两件事，都可核对：
+      1) 仓位建议与「牛熊速查」六档区间比对，偏离超过 5 个百分点就标注；
+      2) 量能方向与两市成交额环比比对；同段同时出现「放量」「缩量」也算矛盾。
+    不重写 AI 正文（那是另一套成本与不确定性），而是在建议上方给出黄色提示，
+    并明确「以结构化数据为准」。
+    """
+    warns: List[str] = []
+    br = d.get("breadth") or {}
+    band = None
+    try:
+        band = _band_if_cached()
+    except Exception:
+        band = None
+    pos = _parse_pct_range((out.get("advice") or {}).get("position"))
+    if pos and band:
+        lo, hi = pos
+        blo, bhi = float(band.get("pos_lo") or 0), float(band.get("pos_hi") or 0)
+        if hi < blo - 0.05 or lo > bhi + 0.05:
+            warns.append(
+                "仓位建议 %d%%~%d%% 与牛熊速查档位「%s」不一致，以牛熊速查档位为准。"
+                % (round(lo * 100), round(hi * 100), band.get("pos_text") or "—"))
+        else:
+            # 区间只是「擦边」重叠（如 5–7 成 vs 30%~50% 只共享 50% 这一个点）时
+            # 上面那条不报，但两处给用户的感觉仍是两套建议。用中枢差再兜一层。
+            mid_d = abs((lo + hi) / 2 - (blo + bhi) / 2)
+            if mid_d >= 0.15:
+                warns.append(
+                    "仓位建议 %d%%~%d%%（中枢 %d%%）与牛熊速查档位「%s」（中枢 %d%%）中枢相差 %d 个百分点，"
+                    "两处口径不一致，建议以牛熊速查档位为准。"
+                    % (round(lo * 100), round(hi * 100), round((lo + hi) * 50),
+                       band.get("pos_text") or "—", round((blo + bhi) * 50), round(mid_d * 100)))
+    delta = br.get("turnover_delta_yi")
+    turn = br.get("turnover_yi")
+    text = " ".join([str(out.get("stage") or ""), str(out.get("summary") or "")])
+    if delta is not None:
+        try:
+            delta = float(delta)
+            turn = float(turn) if turn else 0.0
+            significant = (turn > 0 and abs(delta) / turn >= 0.02) or abs(delta) >= 500
+            says_up = ("放量" in text) or ("放大" in text)
+            says_down = ("缩量" in text) or ("萎缩" in text)
+            if says_up and says_down:
+                warns.append("同一段复盘同时出现「放量」与「缩量」，量能方向自相矛盾。")
+            if significant and says_up and delta < 0:
+                warns.append("复盘写「放量」，但两市成交额较上一交易日减少 %.0f 亿。" % abs(delta))
+            if significant and says_down and delta > 0:
+                warns.append("复盘写「缩量」，但两市成交额较上一交易日增加 %.0f 亿。" % delta)
+        except Exception:
+            pass
+    return warns
+
+
 def analyze(d: Dict[str, Any]) -> Dict[str, Any]:
     """生成 AI 复盘文字；缓存按交易日 + 30 分钟 TTL，降级返回 reason。"""
     import json as _json
@@ -401,6 +504,13 @@ def analyze(d: Dict[str, Any]) -> Dict[str, Any]:
                "takeaway": summary, "risk": advice.get("risk"),
                "watch": [x["name"] for x in var][:2] if var else [],
                "generated_at": time.strftime("%Y-%m-%d %H:%M:%S")}
+        # P0-4②：数字一致性校验（仓位 / 量能方向），结果给前端显示黄色提示
+        try:
+            w = _consistency_warnings(out, d)
+            if w:
+                out["warnings"] = w
+        except Exception as e:
+            print(f"[review] 一致性校验失败（忽略）：{e}")
         _ai_cache.update({"date": today, "at": time.time(), "data": out})
         return dict(out, cached=False)
     except Exception as e:
@@ -425,18 +535,32 @@ def _today() -> str:
     return time.strftime("%Y-%m-%d")
 
 
-def _data_date() -> str:
-    """固化/读取应挂的交易日：盘前（<09:15）行情是昨日收盘快照，挂上一交易日。
+def _is_trading_day(d) -> bool:
+    """周末 + 法定休市日 → False。与 limitup/_trading_day 同一口径。"""
+    if d.weekday() >= 5:
+        return False
+    try:
+        import holidays as hol
+        return not hol.is_market_holiday(d.isoformat())
+    except Exception:
+        return True
 
-    周末回退到最近的工作日（无交易日历，够用）。
+
+def _data_date() -> str:
+    """固化/读取应挂的交易日：盘前（<09:15）挂上一交易日；周末/节假日回退。
+
+    2026-12-12 修复：旧实现只看「是不是周末」，于是周六 15:05 之后仍会固化一份
+    挂周六的记录（历史里出现 12-05 / 12-06 两条，涨停数还完全相同）。
     """
     import datetime as _dt
+    d = _dt.date.today()
     if time.strftime("%H:%M") < "09:15":
-        d = _dt.date.today() - _dt.timedelta(days=1)
-        while d.weekday() >= 5:                 # 周六=5 周日=6
-            d -= _dt.timedelta(days=1)
-        return d.strftime("%Y-%m-%d")
-    return _today()
+        d -= _dt.timedelta(days=1)
+    for _ in range(20):
+        if _is_trading_day(d):
+            break
+        d -= _dt.timedelta(days=1)
+    return d.strftime("%Y-%m-%d")
 
 
 def _after_close() -> bool:
@@ -487,6 +611,12 @@ def capture(d: Optional[Dict[str, Any]] = None, ai: Optional[Dict[str, Any]] = N
     today = _data_date()                    # 盘前 force 固化的也是上一交易日的数据
     if not _after_close() and not force:
         return None
+    # 非交易日不固化（P0-4③）：周六/周日/节假日 15:05 后也不该生成一份「当天」记录。
+    # 日期由 _data_date() 回退到最近交易日；这里再拦一次，避免 force 之外的路径漏网。
+    if not force:
+        import datetime as _dt
+        if not _is_trading_day(_dt.date.today()):
+            return None
     lst = _load_daily()
     rec = next((x for x in lst if x.get("date") == today), None)
     if d is None and (rec is None or force):
