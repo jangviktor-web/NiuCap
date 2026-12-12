@@ -17323,6 +17323,8 @@ syncHeaderVar();
       el.classList.toggle('has-on', el.dataset.g === g);
     });
     var mk = (tab==='rank') ? 'rank' : (g==='pick' ? 'pick' : (tab==='watch' ? 'watch' : (tab==='review'||tab==='rvhist' ? 'review' : null)));
+    // 不在底栏 5 项里的模块（个股/对比/ETF 等）归到「更多」，避免底栏全灭
+    if(!mk && tab) mk = 'more';
     document.querySelectorAll('.mnav-item').forEach(function(el){
       el.classList.toggle('on', el.dataset.mnav === mk);
     });
