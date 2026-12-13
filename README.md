@@ -19,7 +19,7 @@
 <sub>⚠️ 2026-10 域名变更：旧 <code>*.app.workbuddy.host</code> 已停用，现地址为 <code>*.app.workbuddy.link</code>（<a href="#-部署教程一键发布到-workbuddy-云平台">原因见下</a>）</sub>
 
 [![Gitee 仓库](https://img.shields.io/badge/Gitee-jangviktor%2Fniucap-C71D23.svg)](https://gitee.com/jangviktor/niucap)
-[![Version](https://img.shields.io/badge/version-v1.1.1-blue.svg)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-v1.2.0-blue.svg)](CHANGELOG.md)
 ![GitHub Stars](https://img.shields.io/github/stars/jangviktor-web/niucap?style=social)
 ![GitHub last commit](https://img.shields.io/github/last-commit/jangviktor-web/niucap)
 ![Repo size](https://img.shields.io/github/repo-size/jangviktor-web/niucap)
@@ -27,7 +27,7 @@
 [![Python](https://img.shields.io/badge/Python-3.11+-blue.svg)](https://www.python.org/)
 [![FastAPI](https://img.shields.io/badge/FastAPI-0.110+-green.svg)](https://fastapi.tiangolo.com/)
 [![No API Key](https://img.shields.io/badge/API%20Key-不需要-success.svg)](#-5-分钟跑起来)
-[![Self-hosted](https://img.shields.io/badge/部署-本机-%7C-云端-%7C-Docker-orange.svg)](#-5-分钟跑起来)
+[![Self-hosted](https://img.shields.io/badge/%E9%83%A8%E7%BD%B2-%E6%9C%AC%E6%9C%BA%20%7C%20%E4%BA%91%E7%AB%AF%20%7C%20Docker-orange.svg)](#-5-分钟跑起来)
 [![Mobile](https://img.shields.io/badge/移动端-响应式-9cf.svg)](#-5-分钟跑起来)
 
 <br>
