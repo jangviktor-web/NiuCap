@@ -31,7 +31,7 @@
 
 <br>
 
-![市場ダッシュボード](docs/screenshots/01-dashboard.webp)
+![市場ダッシュボード](docs/screenshots/01-dashboard.webp?v=20261213)
 
 <div align="center">
 
@@ -49,12 +49,12 @@
 
 | | |
 | :---: | :---: |
-| **📊 市場ダッシュボード — 温度 / ブレッドス / ランキング**<br>指数・市場温度13次元・騰落分布・値上がり率ランキングを一画面で | **🐂 強気/弱気温度計 — 0〜100点＋ポジション提案**<br>バリュエーション / 資金 / センチメント / テクニカルの加重、6段階の推奨比率 |
-| [![市場ダッシュボード](docs/demo/demo-1-dashboard.webp)](docs/demo/demo-1-dashboard.webp) | [![強気弱気温度計](docs/demo/demo-2-bullbear.webp)](docs/demo/demo-2-bullbear.webp) |
-| **🎯 セクターレーダー + 🔥 連板ラダー**<br>4次元スコアで主テーマを特定、初板〜4連板以上をグループ化 | **📈 個別株分析 — コード検索でKラインへ直行**<br>テクニカル結論・MAチャネル・60以上の指標と強弱レーティング |
-| [![セクターレーダーと連板ラダー](docs/demo/demo-3-theme.webp)](docs/demo/demo-3-theme.webp) | [![個別株分析Kライン](docs/demo/demo-4-stock.webp)](docs/demo/demo-4-stock.webp) |
-| **🌟 初心者スクリーニング + 🔍 戦略スクリーニング**<br>4つの初心者プランをワンクリックで、29戦略を自由に組み合わせ | **📰 2ソース速報 + 🌗 3テーマ**<br>新浪7×24＋同花順の相互バックアップ、ライト / ダーク / リキッドグラスをワンクリックで循環 |
-| [![初心者と戦略スクリーニング](docs/demo/demo-5-screen.webp)](docs/demo/demo-5-screen.webp) | [![速報とダークテーマ](docs/demo/demo-6-news-dark.webp)](docs/demo/demo-6-news-dark.webp) |
+| **🏠 新ホーム — クリーンなライトテーマ**<br>指数・市場温度13次元・騰落分布・マクロ動向を一画面で | **🧭 折りたたみサイドバー — グループ＋フライアウト**<br>ウォッチ / スクリーニング / 分析 / マイの4グループ、アイコンレールに折りたたみ、ホバーでサブメニュー |
+| [![新ホーム市場温度](docs/demo/demo-1-home.webp?v=20261213)](docs/demo/demo-1-home.webp?v=20261213) | [![サイドバー折りたたみとフライアウト](docs/demo/demo-2-sidebar.webp?v=20261213)](docs/demo/demo-2-sidebar.webp?v=20261213) |
+| **⌨️ コマンドパレット — Ctrl+K で直行**<br>モジュール名や銘柄コードを入力してすぐ移動、例：国家隊トラッカー | **📈 個別株分析 — コード検索でKラインへ**<br>パレットに600519と入力、テクニカル結論・MAチャネル・強弱レーティング |
+| [![コマンドパレットで国家隊へ](docs/demo/demo-3-cmdk.webp?v=20261213)](docs/demo/demo-3-cmdk.webp?v=20261213) | [![個別株分析Kライン](docs/demo/demo-4-stock.webp?v=20261213)](docs/demo/demo-4-stock.webp?v=20261213) |
+| **🐂 強気/弱気 + 🔥 連板ラダー**<br>0〜100温度計とポジション提案、休場日は直近取引日に自動フォールバック | **📱 モバイル — ボトムナビ＋その他シート**<br>ダッシュボード / スクリーニング / ウォッチ / レビュー / その他、全22モジュールをグループ表示 |
+| [![強気弱気と連板ラダー](docs/demo/demo-5-bullbear.webp?v=20261213)](docs/demo/demo-5-bullbear.webp?v=20261213) | [![モバイルボトムナビ](docs/demo/demo-6-mobile.webp?v=20261213)](docs/demo/demo-6-mobile.webp?v=20261213) |
 
 ---
 
