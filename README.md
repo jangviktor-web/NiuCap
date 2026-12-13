@@ -200,71 +200,71 @@
 
 <table>
 <tr>
-<td width="50%" valign="top"><b>📊 三表仪表 · 周期切换</b> —— TradingView「指标概览」同款<br><sub>震荡 / 总结 / 均线三组半圆仪表，26 项细分信号汇成五档评级（强烈卖出→强烈买入）；上方 1分~1月 八档周期条一键切换，与下方 K 线图共用同一周期状态——不会出现「图上是 5 分钟、仪表还是日线」的错位；切换时指针以补间动画扫过去而非瞬闪</sub><br><img src="shots/仪表周期-明.png" width="100%"/></td>
-<td width="50%" valign="top"><b>📊 三表仪表 · 夜间</b> —— 同一套令牌换肤<br><sub>暗色下仪表色块、读数与周期条高亮随主题一起切换，指针角度与白天完全一致；周期条排成一行不换行，顺序与 TradingView 一致</sub><br><img src="shots/仪表周期-暗.png" width="100%"/></td>
+<td width="50%" valign="top"><b>📊 三表仪表 · 周期切换</b> —— TradingView「指标概览」同款<br><sub>震荡 / 总结 / 均线三组半圆仪表，26 项细分信号汇成五档评级（强烈卖出→强烈买入）；上方 1分~1月 八档周期条一键切换，与下方 K 线图共用同一周期状态——不会出现「图上是 5 分钟、仪表还是日线」的错位；切换时指针以补间动画扫过去而非瞬闪</sub><br><img src="shots/仪表周期-明.png?v=20261213" width="100%"/></td>
+<td width="50%" valign="top"><b>📊 三表仪表 · 夜间</b> —— 同一套令牌换肤<br><sub>暗色下仪表色块、读数与周期条高亮随主题一起切换，指针角度与白天完全一致；周期条排成一行不换行，顺序与 TradingView 一致</sub><br><img src="shots/仪表周期-暗.png?v=20261213" width="100%"/></td>
 </tr>
 <tr>
-<td width="50%" valign="top"><b>📱 三表仪表 · 窄屏</b> —— 390px 单行放下 8 档<br><sub>周期条在 390px 视口收紧内距后排成一行，8 个标签完整可见、不切掉「1月」半格、不出现横向滚动条</sub><br><img src="shots/仪表周期-窄屏.png" width="100%"/></td>
-<td width="50%" valign="top"><b>⚠️ 三表仪表 · 根数不足不编结论</b><br><sub>200 周期均线需 300 根 K 线，月线数据源只提供 28 根、周线 120 根——此时整组仪表显示「本周期无评级」并说明原因，而不是少算几项、给出看似正常实则偏移的数字</sub><br><img src="shots/仪表周期-月线无评级.png" width="100%"/></td>
+<td width="50%" valign="top"><b>📱 三表仪表 · 窄屏</b> —— 390px 单行放下 8 档<br><sub>周期条在 390px 视口收紧内距后排成一行，8 个标签完整可见、不切掉「1月」半格、不出现横向滚动条</sub><br><img src="shots/仪表周期-窄屏.png?v=20261213" width="100%"/></td>
+<td width="50%" valign="top"><b>⚠️ 三表仪表 · 根数不足不编结论</b><br><sub>200 周期均线需 300 根 K 线，月线数据源只提供 28 根、周线 120 根——此时整组仪表显示「本周期无评级」并说明原因，而不是少算几项、给出看似正常实则偏移的数字</sub><br><img src="shots/仪表周期-月线无评级.png?v=20261213" width="100%"/></td>
 </tr>
 <tr>
-<td width="50%" valign="top"><b>🌟 小白选股</b> —— 不填条件一键选股<br><sub>四种风格对应四套方案（盾牌稳健 / 折线超跌 / 上升成长 / 火焰打板），逐条给理由与友好度评分，一键跳个股详情</sub><br><img src="docs/screenshots/02-newbie.webp" width="100%"/></td>
-<td width="50%" valign="top"><b>🔍 策略选股</b> —— 29 个策略自由组合<br><sub>按趋势形态 / 量价涨停 / 反转波动 / 形态相似度 / 经典指标 / 分钟级六类组织，点击即选、并集交集、秒级扫全市场</sub><br><img src="docs/screenshots/03-strategy.webp" width="100%"/></td>
+<td width="50%" valign="top"><b>🌟 小白选股</b> —— 不填条件一键选股<br><sub>四种风格对应四套方案（盾牌稳健 / 折线超跌 / 上升成长 / 火焰打板），逐条给理由与友好度评分，一键跳个股详情</sub><br><img src="docs/screenshots/02-newbie.webp?v=20261213" width="100%"/></td>
+<td width="50%" valign="top"><b>🔍 策略选股</b> —— 29 个策略自由组合<br><sub>按趋势形态 / 量价涨停 / 反转波动 / 形态相似度 / 经典指标 / 分钟级六类组织，点击即选、并集交集、秒级扫全市场</sub><br><img src="docs/screenshots/03-strategy.webp?v=20261213" width="100%"/></td>
 </tr>
 <tr>
-<td width="50%" valign="top"><b>🎯 条件选股</b> —— 像填表一样选股<br><sub>PE / PB / 市值 / 涨跌幅 / 换手率 / 成交额自由组合，内置「低估值蓝筹」「成长活跃」「小市值活跃」「深度价值」四套预设</sub><br><img src="docs/screenshots/04-screen.webp" width="100%"/></td>
-<td width="50%" valign="top"><b>📊 市场榜单</b> —— 六大榜单 + 温度画像<br><sub>涨幅 / 跌幅 / 成交额 / 换手率 / 市值 / 低估值，叠加市场温度 13 维画像与涨跌分布</sub><br><img src="docs/screenshots/01-dashboard.webp" width="100%"/></td>
+<td width="50%" valign="top"><b>🎯 条件选股</b> —— 像填表一样选股<br><sub>PE / PB / 市值 / 涨跌幅 / 换手率 / 成交额自由组合，内置「低估值蓝筹」「成长活跃」「小市值活跃」「深度价值」四套预设</sub><br><img src="docs/screenshots/04-screen.webp?v=20261213" width="100%"/></td>
+<td width="50%" valign="top"><b>📊 市场榜单</b> —— 六大榜单 + 温度画像<br><sub>涨幅 / 跌幅 / 成交额 / 换手率 / 市值 / 低估值，叠加市场温度 13 维画像与涨跌分布</sub><br><img src="docs/screenshots/01-dashboard.webp?v=20261213" width="100%"/></td>
 </tr>
 <tr>
-<td width="50%" valign="top"><b>📰 双源快讯</b> —— 新浪 7×24 + 同花顺<br><sub>双源互备去重，重大消息红条高亮；词典情绪引擎自动打「看涨 / 看跌 / 中性」标签，关联股票可点直达</sub><br><img src="docs/screenshots/05-news.webp" width="100%"/></td>
-<td width="50%" valign="top"><b>🧪 策略回测</b> —— 真实约束下的成绩单<br><sub>T+1、手续费、印花税、滑点全模拟；支持止损止盈与金字塔加仓；网格回测与走查回测防过拟合</sub><br><img src="docs/screenshots/06-backtest.webp" width="100%"/></td>
+<td width="50%" valign="top"><b>📰 双源快讯</b> —— 新浪 7×24 + 同花顺<br><sub>双源互备去重，重大消息红条高亮；词典情绪引擎自动打「看涨 / 看跌 / 中性」标签，关联股票可点直达</sub><br><img src="docs/screenshots/05-news.webp?v=20261213" width="100%"/></td>
+<td width="50%" valign="top"><b>🧪 策略回测</b> —— 真实约束下的成绩单<br><sub>T+1、手续费、印花税、滑点全模拟；支持止损止盈与金字塔加仓；网格回测与走查回测防过拟合</sub><br><img src="docs/screenshots/06-backtest.webp?v=20261213" width="100%"/></td>
 </tr>
 <tr>
-<td width="50%" valign="top"><b>📈 个股分析</b> —— K 线 + 60+ 项指标<br><sub>日 / 周 / 月 + 1~60 分钟 K 线，四种通道叠加，技术面结论卡片；资金流向 / 筹码分布 / 基本面 / 研报公告</sub><br><img src="docs/screenshots/08-stock.webp" width="100%"/></td>
-<td width="50%" valign="top"><b>🔥 连板梯队</b> —— 梯队分组 + 情绪周期<br><sub>近 12 日 K 线算连板天数，首板 / 2 板 / 3 板 / 4+ 板分组；融合 6 阶段市场情绪（冰点→启动→主升→高潮→退潮→修复）</sub><br><img src="docs/screenshots/09-limitup.webp" width="100%"/></td>
+<td width="50%" valign="top"><b>📈 个股分析</b> —— K 线 + 60+ 项指标<br><sub>日 / 周 / 月 + 1~60 分钟 K 线，四种通道叠加，技术面结论卡片；资金流向 / 筹码分布 / 基本面 / 研报公告</sub><br><img src="docs/screenshots/08-stock.webp?v=20261213" width="100%"/></td>
+<td width="50%" valign="top"><b>🔥 连板梯队</b> —— 梯队分组 + 情绪周期<br><sub>近 12 日 K 线算连板天数，首板 / 2 板 / 3 板 / 4+ 板分组；融合 6 阶段市场情绪（冰点→启动→主升→高潮→退潮→修复）</sub><br><img src="docs/screenshots/09-limitup.webp?v=20261213" width="100%"/></td>
 </tr>
 <tr>
-<td width="50%" valign="top"><b>🎯 题材雷达</b> —— 板块四维评分<br><sub>行业板块融合去重 + 实时主线排行，热点一目了然</sub><br><img src="docs/screenshots/10-theme.webp" width="100%"/></td>
-<td width="50%" valign="top"><b>ℹ️ 关于</b> —— 模块构成实时统计<br><sub>指标数 / 策略数由后端实时统计，新增即自动同步；附技术实现、数据源与免责声明</sub><br><img src="docs/screenshots/07-about.webp" width="100%"/></td>
+<td width="50%" valign="top"><b>🎯 题材雷达</b> —— 板块四维评分<br><sub>行业板块融合去重 + 实时主线排行，热点一目了然</sub><br><img src="docs/screenshots/10-theme.webp?v=20261213" width="100%"/></td>
+<td width="50%" valign="top"><b>ℹ️ 关于</b> —— 模块构成实时统计<br><sub>指标数 / 策略数由后端实时统计，新增即自动同步；附技术实现、数据源与免责声明</sub><br><img src="docs/screenshots/07-about.webp?v=20261213" width="100%"/></td>
 </tr>
 <tr>
-<td width="50%" valign="top"><b>🩺 市场体检 · 白天</b> —— 破净率 / 风格罗盘 / 宽基 PE<br><sub>第四套口径：市场的结构位置。破净率 9.60%（536/5585 只）是全 A 横截面；风格罗盘给三对指数比值的 250/60 日分位（立即可用的真历史）；宽基 PE 当日快照。自建历史分位逐日积累，攒够 30 天才显示——<b>攒分位，不编分位</b></sub><br><img src="shots/市场体检-明.png" width="100%"/></td>
-<td width="50%" valign="top"><b>🩺 市场体检 · 夜间</b> —— 同一套令牌换肤<br><sub>红涨绿跌跨主题恒定：风格近 20 日 -14.8% 绿、+39.3% 红。风格分位 0% 是合法读数（比值处一年最低），照实显示不隐藏</sub><br><img src="shots/市场体检-暗.png" width="100%"/></td>
+<td width="50%" valign="top"><b>🩺 市场体检 · 白天</b> —— 破净率 / 风格罗盘 / 宽基 PE<br><sub>第四套口径：市场的结构位置。破净率 9.60%（536/5585 只）是全 A 横截面；风格罗盘给三对指数比值的 250/60 日分位（立即可用的真历史）；宽基 PE 当日快照。自建历史分位逐日积累，攒够 30 天才显示——<b>攒分位，不编分位</b></sub><br><img src="shots/市场体检-明.png?v=20261213" width="100%"/></td>
+<td width="50%" valign="top"><b>🩺 市场体检 · 夜间</b> —— 同一套令牌换肤<br><sub>红涨绿跌跨主题恒定：风格近 20 日 -14.8% 绿、+39.3% 红。风格分位 0% 是合法读数（比值处一年最低），照实显示不隐藏</sub><br><img src="shots/市场体检-暗.png?v=20261213" width="100%"/></td>
 </tr>
 <tr>
-<td width="50%" valign="top"><b>🐂 牛熊速查 · 白天</b> —— 0~100 温度 + 六档仓位<br><sub>四类加权（估值 / 资金 / 情绪 / 技术）压成一个分数，六段温度条上指针定位当前档位；下方是情绪面六维雷达与温度趋势图，四类明细可展开看 13 维原始分与上游状态文本（如「暴跌(均线空头排列…)」）</sub><br><img src="docs/screenshots/18-bullbear-light.webp" width="100%"/></td>
+<td width="50%" valign="top"><b>🐂 牛熊速查 · 白天</b> —— 0~100 温度 + 六档仓位<br><sub>四类加权（估值 / 资金 / 情绪 / 技术）压成一个分数，六段温度条上指针定位当前档位；下方是情绪面六维雷达与温度趋势图，四类明细可展开看 13 维原始分与上游状态文本（如「暴跌(均线空头排列…)」）</sub><br><img src="docs/screenshots/18-bullbear-light.webp?v=20261213" width="100%"/></td>
 <tr>
-<td width="50%" valign="top"><b>🧱 沪深300 ETF 规模占比 · 白天</b> —— 被动资金相对流通盘有多大<br><sub>分子是沪深300 ETF 合计规模（22 只）；附<b>历史百分位表</b>（全部/近10年/近5年/近3年，510300 口径）与<b>占比 × 指数收盘双轴图</b>，分母是指数流通市值，<b>同源同单位、不换算</b>。上半张是季报期末份额，<b>不插值、不接到今天</b>——季报之间会发生大额申赎（华泰柏瑞近 4 期 888→241 亿份），连上就等于宣称「季末到今天线性变化」，那是没数据的推论；下半张是<b>今日一个点</b>的占比，因为指数流通市值没有任何历史源。两图单位不同（亿份 vs %）刻意分成两张，合成一根轴会让「亿份」被读成「占比」</sub><br><img src="shots/ETF规模占比v2-明.png" width="100%"/></td>
-<td width="50%" valign="top"><b>🧱 沪深300 ETF 规模占比 · 夜间</b> —— 同一套图表令牌换肤<br><sub>轴标签走 <code>--ec-text</code>、网格走 <code>--ec-split</code>，61 期横轴按容器宽度动态抽稀（不写死「每 2 个」），最后一个日期完整留在视口内不被裁</sub><br><img src="shots/ETF规模占比v2-暗.png" width="100%"/></td>
+<td width="50%" valign="top"><b>🧱 沪深300 ETF 规模占比 · 白天</b> —— 被动资金相对流通盘有多大<br><sub>分子是沪深300 ETF 合计规模（22 只）；附<b>历史百分位表</b>（全部/近10年/近5年/近3年，510300 口径）与<b>占比 × 指数收盘双轴图</b>，分母是指数流通市值，<b>同源同单位、不换算</b>。上半张是季报期末份额，<b>不插值、不接到今天</b>——季报之间会发生大额申赎（华泰柏瑞近 4 期 888→241 亿份），连上就等于宣称「季末到今天线性变化」，那是没数据的推论；下半张是<b>今日一个点</b>的占比，因为指数流通市值没有任何历史源。两图单位不同（亿份 vs %）刻意分成两张，合成一根轴会让「亿份」被读成「占比」</sub><br><img src="shots/ETF规模占比v2-明.png?v=20261213" width="100%"/></td>
+<td width="50%" valign="top"><b>🧱 沪深300 ETF 规模占比 · 夜间</b> —— 同一套图表令牌换肤<br><sub>轴标签走 <code>--ec-text</code>、网格走 <code>--ec-split</code>，61 期横轴按容器宽度动态抽稀（不写死「每 2 个」），最后一个日期完整留在视口内不被裁</sub><br><img src="shots/ETF规模占比v2-暗.png?v=20261213" width="100%"/></td>
 </tr>
 <tr>
-<td width="50%" valign="top"><b>🧱 沪深300 ETF 规模占比 · 窄屏</b> —— 390px 不横向溢出<br><sub>主读数「0.79%」与分子/分母说明在窄屏下换行不挤压；两图各自缩到容器宽，横轴再抽稀一档</sub><br><img src="shots/ETF规模占比v2-窄屏.png" width="100%"/></td>
+<td width="50%" valign="top"><b>🧱 沪深300 ETF 规模占比 · 窄屏</b> —— 390px 不横向溢出<br><sub>主读数「0.79%」与分子/分母说明在窄屏下换行不挤压；两图各自缩到容器宽，横轴再抽稀一档</sub><br><img src="shots/ETF规模占比v2-窄屏.png?v=20261213" width="100%"/></td>
 </tr>
-<td width="50%" valign="top"><b>🐂 牛熊速查 · 夜间</b> —— 同一套令牌换肤<br><sub>暗色下语义 tint 改为半透明叠加 + 提亮字，图表文字色随主题一起换；温度色（绿→黄→红）是跨主题恒定的独立令牌，不随涨跌色漂移——否则浅色下「黄档」会变成信息蓝</sub><br><img src="docs/screenshots/19-bullbear-dark.webp" width="100%"/></td>
-</tr>
-<tr>
-<td width="50%" valign="top"><b>🧪 因子实验室 · 白天</b> —— 12 因子 IC/ICIR 检验<br><sub>股票池下拉直接标注每个池的「有效截面 N 日」，不够 250 日的置灰不给选；表格给 IC 均值 / ICIR / IC&gt;0 / t 值 / BH 校正 q 值 / 有效率 / 单调性 / 判定，判定要「|ICIR|≥0.3 且 q≤0.1」两个条件同时满足；五档分层收益与市况分段折叠在下，默认收起不打扰</sub><br><img src="docs/screenshots/22-factorlab-light.webp" width="100%"/></td>
-<td width="50%" valign="top"><b>🧪 因子实验室 · 夜间</b> —— 同一套表格换肤<br><sub>分层收益条正负用涨跌色（红正绿负）而非第二套配色；q 值小于 0.001 收敛显示为「&lt;0.001」避免科学计数法；有效率是 0~1 比例，显示统一 ×100（这里曾经踩过「0.658 显示成 1%」的坑）</sub><br><img src="docs/screenshots/23-factorlab-dark.webp" width="100%"/></td>
+<td width="50%" valign="top"><b>🐂 牛熊速查 · 夜间</b> —— 同一套令牌换肤<br><sub>暗色下语义 tint 改为半透明叠加 + 提亮字，图表文字色随主题一起换；温度色（绿→黄→红）是跨主题恒定的独立令牌，不随涨跌色漂移——否则浅色下「黄档」会变成信息蓝</sub><br><img src="docs/screenshots/19-bullbear-dark.webp?v=20261213" width="100%"/></td>
 </tr>
 <tr>
-<td width="50%" valign="top"><b>✨ AI 解读 · 白天</b> —— 检验结果翻译成小白大白话<br><sub>点控制条「✨ AI 解读」：先给一句总览（有没有因子真有预测力、最值得关注谁），再逐因子讲「在算什么 / 能怎么用」，判定未通过的因子会明说「只适合观察」；末尾列使用注意点与今日配额。LLM 不可用时页面照常，只在卡片位置说明原因</sub><br><img src="docs/screenshots/24-factorai-light.webp" width="100%"/></td>
-<td width="50%" valign="top"><b>✨ AI 解读 · 夜间</b> —— 同一份解读换肤<br><sub>所有数字来自上方检验结果，LLM 只负责翻译；因子名逐个校验，编一个不存在的名字整份作废；解读缓存 30 分钟内命中不扣配额（标「缓存复用 · 未扣次数」）；与「小白讲解」「AI 深度分析」共用每日配额池</sub><br><img src="docs/screenshots/25-factorai-dark.webp" width="100%"/></td>
+<td width="50%" valign="top"><b>🧪 因子实验室 · 白天</b> —— 12 因子 IC/ICIR 检验<br><sub>股票池下拉直接标注每个池的「有效截面 N 日」，不够 250 日的置灰不给选；表格给 IC 均值 / ICIR / IC&gt;0 / t 值 / BH 校正 q 值 / 有效率 / 单调性 / 判定，判定要「|ICIR|≥0.3 且 q≤0.1」两个条件同时满足；五档分层收益与市况分段折叠在下，默认收起不打扰</sub><br><img src="docs/screenshots/22-factorlab-light.webp?v=20261213" width="100%"/></td>
+<td width="50%" valign="top"><b>🧪 因子实验室 · 夜间</b> —— 同一套表格换肤<br><sub>分层收益条正负用涨跌色（红正绿负）而非第二套配色；q 值小于 0.001 收敛显示为「&lt;0.001」避免科学计数法；有效率是 0~1 比例，显示统一 ×100（这里曾经踩过「0.658 显示成 1%」的坑）</sub><br><img src="docs/screenshots/23-factorlab-dark.webp?v=20261213" width="100%"/></td>
 </tr>
 <tr>
-<td width="50%" valign="top"><b>📈 个股因子画像 · 白天</b> —— 同一把尺子递给每只票<br><sub>个股页直读同一批 12 个因子，给<b>当前值</b>与在本股近 750 日中的<b>历史分位</b>。分位条只表达「位置」不表达好坏——同一个 80% 分位，对低波因子是「波动比历史大」，对动量因子是「涨幅比历史强」。易读反的档位单独措辞：最大回撤分位 79% 显示为「回撤较浅」而非「偏高」，否则会被读成回撤偏大</sub><br><img src="docs/screenshots/26-stockfactor-light.webp" width="100%"/></td>
-<td width="50%" valign="top"><b>📈 个股因子画像 · 夜间</b> —— 同一套行样式换肤<br><sub>纯本地库计算，不联网、不调模型、<b>不扣配额</b>，单票 0.1~0.3 秒。个股刻意<b>不做 IC</b>：单只票只有一条时间序列，每期 1 个样本，IC 在统计上无定义——硬套只会产出看似专业、实则无意义的数字。样本不足 250 点时显示「样本不足」，不编分位糊弄</sub><br><img src="docs/screenshots/27-stockfactor-dark.webp" width="100%"/></td>
+<td width="50%" valign="top"><b>✨ AI 解读 · 白天</b> 🔒登录后 —— 检验结果翻译成小白大白话<br><sub>点控制条「✨ AI 解读」：先给一句总览（有没有因子真有预测力、最值得关注谁），再逐因子讲「在算什么 / 能怎么用」，判定未通过的因子会明说「只适合观察」；末尾列使用注意点与今日配额。LLM 不可用时页面照常，只在卡片位置说明原因</sub><br><img src="docs/screenshots/24-factorai-light.webp?v=20261213" width="100%"/></td>
+<td width="50%" valign="top"><b>✨ AI 解读 · 夜间</b> 🔒登录后 —— 同一份解读换肤<br><sub>所有数字来自上方检验结果，LLM 只负责翻译；因子名逐个校验，编一个不存在的名字整份作废；解读缓存 30 分钟内命中不扣配额（标「缓存复用 · 未扣次数」）；与「小白讲解」「AI 深度分析」共用每日配额池</sub><br><img src="docs/screenshots/25-factorai-dark.webp?v=20261213" width="100%"/></td>
 </tr>
 <tr>
-<td width="50%" valign="top"><b>🌗 白天模式</b> —— 浅色画布（默认）<br><sub>浅色色值取自主题改造前的原始配色，语义芯片回到「浅底 + 深字」，主按钮蓝底白字；红涨绿跌在浅色下同样成立</sub><br><img src="docs/screenshots/20-theme-light.webp" width="100%"/></td>
-<td width="50%" valign="top"><b>🌗 夜间模式</b> —— Binance 风格暗色<br><sub>近黑画布 + 卡片分层，主强调为「黄底黑字」签名 CTA；切一次即记住，首屏内联脚本避免刷新闪错主题</sub><br><img src="docs/screenshots/21-theme-dark.webp" width="100%"/></td>
+<td width="50%" valign="top"><b>📈 个股因子画像 · 白天</b> —— 同一把尺子递给每只票<br><sub>个股页直读同一批 12 个因子，给<b>当前值</b>与在本股近 750 日中的<b>历史分位</b>。分位条只表达「位置」不表达好坏——同一个 80% 分位，对低波因子是「波动比历史大」，对动量因子是「涨幅比历史强」。易读反的档位单独措辞：最大回撤分位 79% 显示为「回撤较浅」而非「偏高」，否则会被读成回撤偏大</sub><br><img src="docs/screenshots/26-stockfactor-light.webp?v=20261213" width="100%"/></td>
+<td width="50%" valign="top"><b>📈 个股因子画像 · 夜间</b> —— 同一套行样式换肤<br><sub>纯本地库计算，不联网、不调模型、<b>不扣配额</b>，单票 0.1~0.3 秒。个股刻意<b>不做 IC</b>：单只票只有一条时间序列，每期 1 个样本，IC 在统计上无定义——硬套只会产出看似专业、实则无意义的数字。样本不足 250 点时显示「样本不足」，不编分位糊弄</sub><br><img src="docs/screenshots/27-stockfactor-dark.webp?v=20261213" width="100%"/></td>
 </tr>
 <tr>
-<td width="50%" valign="top"><b>🏭 板块舆情</b> —— 快讯按板块聚合的多空热度<br><sub>双源快讯近 1/3/6/12/24 小时滚动窗口，按 ticker 反查 + 关键词聚到板块，给出偏多/中性/偏空占比与净情绪；卡片化展示，非实时单条、非预测</sub><br><img src="docs/screenshots/17-sector-sentiment.webp" width="100%"/></td>
-<td width="50%" valign="top"><b>🌐 多源快讯 + 后台 API 密钥</b> —— 自建可自填密钥<br><sub>快讯并联 Finlight（带情绪）/ FreeNews / OkSurf 多源；后台「运行参数」页把 API 密钥设为密码框，自托管用户可在网页后台直接填写，无需改代码</sub><br><img src="docs/screenshots/05-news.webp" width="100%"/></td>
+<td width="50%" valign="top"><b>🌗 白天模式</b> —— 浅色画布（默认）<br><sub>浅色色值取自主题改造前的原始配色，语义芯片回到「浅底 + 深字」，主按钮蓝底白字；红涨绿跌在浅色下同样成立</sub><br><img src="docs/screenshots/20-theme-light.webp?v=20261213" width="100%"/></td>
+<td width="50%" valign="top"><b>🌗 夜间模式</b> —— Binance 风格暗色<br><sub>近黑画布 + 卡片分层，主强调为「黄底黑字」签名 CTA；切一次即记住，首屏内联脚本避免刷新闪错主题</sub><br><img src="docs/screenshots/21-theme-dark.webp?v=20261213" width="100%"/></td>
 </tr>
 <tr>
-<td width="50%" valign="top"><b>🏦 国家队 ETF 申赎追踪 · 白天</b> —— 份额口径的真金白银<br><sub>35 只汇金系宽基 ETF 的每日净买卖 =（当日份额−昨日份额）× 单位净值，是<b>申赎口径</b>，与 ETF 资金页的成交额口径严格分开；六项 KPI + 每日净买卖柱状 + 累计持仓折线 + 指数 K 线联动 + 分类/逐日明细矩阵（金额与倍量）。<b>篮子≠汇金实际持仓</b>，全市场申赎无法反推汇金自身买卖，页面如实标注</sub><br><img src="shots/国家队追踪.png" width="100%"/></td>
-<td width="50%" valign="top"><b>🏦 国家队追踪 · 夜间</b> —— 同一套令牌换肤<br><sub>红涨绿跌跨主题恒定；图表走 <code>ecv()</code> 实色并接入主题重绘，切主题颜色随之更新。官方份额 <b>T+1 次日发布</b>，每交易日 08:00~10:00 主抓（16:00~16:59/23:00~23:59 兜底，北京时间）、按应有数据日幂等，也可点「刷新数据」手动补数</sub><br><img src="shots/国家队追踪-夜间.png" width="100%"/></td>
+<td width="50%" valign="top"><b>🏭 板块舆情</b> —— 快讯按板块聚合的多空热度<br><sub>双源快讯近 1/3/6/12/24 小时滚动窗口，按 ticker 反查 + 关键词聚到板块，给出偏多/中性/偏空占比与净情绪；卡片化展示，非实时单条、非预测</sub><br><img src="docs/screenshots/17-sector-sentiment.webp?v=20261213" width="100%"/></td>
+<td width="50%" valign="top"><b>🌐 多源快讯 + 后台 API 密钥</b> —— 自建可自填密钥<br><sub>快讯并联 Finlight（带情绪）/ FreeNews / OkSurf 多源；后台「运行参数」页把 API 密钥设为密码框，自托管用户可在网页后台直接填写，无需改代码</sub><br><img src="docs/screenshots/05-news.webp?v=20261213" width="100%"/></td>
+</tr>
+<tr>
+<td width="50%" valign="top"><b>🏦 国家队 ETF 申赎追踪 · 白天</b> —— 份额口径的真金白银<br><sub>35 只汇金系宽基 ETF 的每日净买卖 =（当日份额−昨日份额）× 单位净值，是<b>申赎口径</b>，与 ETF 资金页的成交额口径严格分开；六项 KPI + 每日净买卖柱状 + 累计持仓折线 + 指数 K 线联动 + 分类/逐日明细矩阵（金额与倍量）。<b>篮子≠汇金实际持仓</b>，全市场申赎无法反推汇金自身买卖，页面如实标注</sub><br><img src="shots/国家队追踪.png?v=20261213" width="100%"/></td>
+<td width="50%" valign="top"><b>🏦 国家队追踪 · 夜间</b> —— 同一套令牌换肤<br><sub>红涨绿跌跨主题恒定；图表走 <code>ecv()</code> 实色并接入主题重绘，切主题颜色随之更新。官方份额 <b>T+1 次日发布</b>，每交易日 08:00~10:00 主抓（16:00~16:59/23:00~23:59 兜底，北京时间）、按应有数据日幂等，也可点「刷新数据」手动补数</sub><br><img src="shots/国家队追踪-夜间.png?v=20261213" width="100%"/></td>
 </tr>
 </table>
 
@@ -355,7 +355,7 @@
 | ⚖️ 股债温度 | 股票**相对债券**多贵（滚动 z） | 标准差 |
 | 🧱 ETF 规模占比 | **被动资金**相对流通盘有多大 | % |
 
-![ETF 规模占比](shots/ETF规模占比v2-明.png)
+![ETF 规模占比](shots/ETF规模占比v2-明.png?v=20261213)
 
 **口径**：分子 = 全部沪深300 ETF 的**合计规模**（不是只算 510300，也不是含场外指基）；分母 = 沪深300 **指数流通市值**。两腿都取腾讯快照，同源同单位，不换算。
 
@@ -543,15 +543,15 @@
 <table>
 <tr>
 <td width="50%" valign="top"><b>🧭 分组导航</b> —— 22 个模块不再平铺<br><sub>按「看盘 / 选股 / 分析 / 我的」4 组归位：桌面左侧栏可折叠成图标栏（悬停飞出子菜单），手机底部导航 +「更多」分组弹层，Ctrl+K 命令面板打字直达</sub><br><img src="docs/screenshots/11-nav.webp?v=20261213" width="100%"/></td>
-<td width="50%" valign="top"><b>📜 历史选股</b> —— 每次选股自动存档<br><sub>三个选股页每执行一次自动落库一条（含条件与个股列表）；顶部按「全部 / 小白 / 策略 / 条件」筛选；标题中文化、按账户隔离，只看到自己的记录</sub><br><img src="docs/screenshots/12-history.webp" width="100%"/></td>
+<td width="50%" valign="top"><b>📜 历史选股</b> 🔒登录后 —— 每次选股自动存档<br><sub>三个选股页每执行一次自动落库一条（含条件与个股列表）；顶部按「全部 / 小白 / 策略 / 条件」筛选；标题中文化、按账户隔离，只看到自己的记录</sub><br><img src="docs/screenshots/12-history.webp?v=20261213" width="100%"/></td>
 </tr>
 <tr>
-<td width="50%" valign="top"><b>🎯 看胜率</b> —— 这套策略到底灵不灵<br><sub>对入选股模拟「次日 09:30–09:50 VWAP 买入、当天收盘卖出」，给出涨停率 / 胜率 / 平均涨幅 / 累计盈亏（每只 1 万元本金折算）；弹窗内可调整金额与回看天数</sub><br><img src="docs/screenshots/13-winrate.webp" width="100%"/></td>
-<td width="50%" valign="top"><b>📈 看表现</b> —— 选完到现在涨了还是跌了<br><sub>以入选价（缺失时取入选日收盘兜底）对比最新价：平均涨跌幅 / 上涨胜率 / 最佳最差 / 累计盈亏，逐只列出入选价 / 最新价 / 涨跌幅</sub><br><img src="docs/screenshots/14-performance.webp" width="100%"/></td>
+<td width="50%" valign="top"><b>🎯 看胜率</b> 🔒登录后 —— 这套策略到底灵不灵<br><sub>对入选股模拟「次日 09:30–09:50 VWAP 买入、当天收盘卖出」，给出涨停率 / 胜率 / 平均涨幅 / 累计盈亏（每只 1 万元本金折算）；弹窗内可调整金额与回看天数</sub><br><img src="docs/screenshots/13-winrate.webp?v=20261213" width="100%"/></td>
+<td width="50%" valign="top"><b>📈 看表现</b> 🔒登录后 —— 选完到现在涨了还是跌了<br><sub>以入选价（缺失时取入选日收盘兜底）对比最新价：平均涨跌幅 / 上涨胜率 / 最佳最差 / 累计盈亏，逐只列出入选价 / 最新价 / 涨跌幅</sub><br><img src="docs/screenshots/14-performance.webp?v=20261213" width="100%"/></td>
 </tr>
 <tr>
-<td width="50%" valign="top"><b>⭐ 批量加自选</b> —— 一键沉淀带分组<br><sub>弹窗里选已有分组或输入新分组名（留空不新建），整批按代码加入、已存在自动跳过；配合自选分组按策略 / 行业 / 观察池整理</sub><br><img src="docs/screenshots/15-batch-watch.webp" width="100%"/></td>
-<td width="50%" valign="top"><b>☑️ 批量操作栏</b> —— 结果页直接勾选<br><sub>三选股页结果表每行复选框 + 表头批量栏：全选、已选 N 只计数、看胜率、加自选；不勾选默认对当前全部结果操作</sub><br><img src="docs/screenshots/16-batch-bar.webp" width="100%"/></td>
+<td width="50%" valign="top"><b>⭐ 批量加自选</b> 🔒登录后 —— 一键沉淀带分组<br><sub>弹窗里选已有分组或输入新分组名（留空不新建），整批按代码加入、已存在自动跳过；配合自选分组按策略 / 行业 / 观察池整理</sub><br><img src="docs/screenshots/15-batch-watch.webp?v=20261213" width="100%"/></td>
+<td width="50%" valign="top"><b>☑️ 批量操作栏</b> 🔒登录后 —— 结果页直接勾选<br><sub>三选股页结果表每行复选框 + 表头批量栏：全选、已选 N 只计数、看胜率、加自选；不勾选默认对当前全部结果操作</sub><br><img src="docs/screenshots/16-batch-bar.webp?v=20261213" width="100%"/></td>
 </tr>
 </table>
 
@@ -833,9 +833,9 @@ TICK_ADMIN_USERS=你的用户名
 > 两边共用同一份开关 —— 前端经匿名接口 `/api/access` 读当前策略，**只有显式 false 才放行**（读不到＝上锁）。
 > 少了这一步，管理员在后台放开某项，界面却还在拦，开关就成了摆设。
 
-![登录权限后台面板](shots/admin_access_panel.webp)
+![登录权限后台面板](shots/admin_access_panel.webp?v=20261213)
 
-![选股登录守卫](shots/screen_guard_login.webp)
+![选股登录守卫](shots/screen_guard_login.webp?v=20261213)
 
 ---
 
