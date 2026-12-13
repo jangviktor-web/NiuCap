@@ -31,7 +31,7 @@
 
 <br>
 
-![Market dashboard](docs/screenshots/01-dashboard.webp)
+![Market dashboard](docs/screenshots/01-dashboard.webp?v=20261213)
 
 <div align="center">
 
@@ -49,12 +49,12 @@
 
 | | |
 | :---: | :---: |
-| **📊 Market Dashboard — temperature / breadth / rankings**<br>Indices, 13-dimension market temperature, advancers/decliners and gainers in one screen | **🐂 Bull/Bear Thermometer — 0–100 score + position advice**<br>Valuation / flow / sentiment / technicals, six position bands |
-| [![Market dashboard](docs/demo/demo-1-dashboard.webp)](docs/demo/demo-1-dashboard.webp) | [![Bull/Bear thermometer](docs/demo/demo-2-bullbear.webp)](docs/demo/demo-2-bullbear.webp) |
-| **🎯 Sector Radar + 🔥 Limit-Up Ladder**<br>Four-dimension sector scoring finds the main theme; 1st-board to 4+-board grouping | **📈 Stock Analysis — search a code, land on the K-line**<br>Technical verdict, MA channels, 60+ indicators with long/short ratings |
-| [![Sector radar and limit-up ladder](docs/demo/demo-3-theme.webp)](docs/demo/demo-3-theme.webp) | [![Stock analysis K-line](docs/demo/demo-4-stock.webp)](docs/demo/demo-4-stock.webp) |
-| **🌟 Beginner Screening + 🔍 Strategy Screening**<br>Four beginner plans in one click; 29 strategies freely combined | **📰 Dual-Source News + 🌗 Light/Dark Themes**<br>Sina 7×24 + iFinD backup; one-click night mode |
-| [![Beginner and strategy screening](docs/demo/demo-5-screen.webp)](docs/demo/demo-5-screen.webp) | [![News wire and dark theme](docs/demo/demo-6-news-dark.webp)](docs/demo/demo-6-news-dark.webp) |
+| **🏠 New Home — clean light theme**<br>Indices, 13-dimension market temperature, advancers/decliners and macro winds in one screen | **🧭 Collapsible Sidebar — grouped + flyout**<br>Watch / Screen / Analyze / Mine groups; collapse to an icon rail, hover for flyout menus |
+| [![New home market temperature](docs/demo/demo-1-home.webp?v=20261213)](docs/demo/demo-1-home.webp?v=20261213) | [![Sidebar collapse and flyout](docs/demo/demo-2-sidebar.webp?v=20261213)](docs/demo/demo-2-sidebar.webp?v=20261213) |
+| **⌨️ Command Palette — Ctrl+K anywhere**<br>Type a module or stock code and jump straight there, e.g. National Team Tracker | **📈 Stock Analysis — search a code, land on the K-line**<br>Type 600519 in the palette: technical verdict, MA channels, long/short ratings |
+| [![Command palette to National Team Tracker](docs/demo/demo-3-cmdk.webp?v=20261213)](docs/demo/demo-3-cmdk.webp?v=20261213) | [![Stock analysis K-line](docs/demo/demo-4-stock.webp?v=20261213)](docs/demo/demo-4-stock.webp?v=20261213) |
+| **🐂 Bull/Bear + 🔥 Limit-Up Ladder**<br>0–100 thermometer with position advice; ladder falls back to the latest trading day | **📱 Mobile — bottom nav + More sheet**<br>Dashboard / Screen / Watchlist / Recap / More; all 22 modules grouped in one sheet |
+| [![Bull/Bear and limit-up ladder](docs/demo/demo-5-bullbear.webp?v=20261213)](docs/demo/demo-5-bullbear.webp?v=20261213) | [![Mobile bottom navigation](docs/demo/demo-6-mobile.webp?v=20261213)](docs/demo/demo-6-mobile.webp?v=20261213) |
 
 ---
 
