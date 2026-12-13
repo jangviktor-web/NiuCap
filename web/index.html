@@ -10328,6 +10328,7 @@ function loadReviewHist(){
 }
 
 function applyWindow(){
+  rvhS.totalAvail = rvhS.items.length;
   rvhS.all = rvhS.items.slice(0, rvhS.win);
   rvhBuildScale(rvhS.all);
   // 顶部统计条按当前窗口重算（服务端 stats 是 30 天的基线，90 天要自己算）
@@ -10376,7 +10377,10 @@ function renderAll(){
   var meta = $('rvhMeta');
   if(meta){
     var st = rvhS.statsCur || {};
-    meta.innerHTML = '近 ' + rvhS.all.length + ' 个交易日 · 最新 ' + esc(st.latest_date || '—') +
+    var short = rvhS.win > rvhS.totalAvail;
+    meta.innerHTML = '近 ' + rvhS.all.length + ' 个交易日' +
+      (short ? '（存档仅 ' + rvhS.totalAvail + ' 天）' : '') +
+      ' · 最新 ' + esc(st.latest_date || '—') +
       ' · <a href="javascript:;" onclick="switchTab(\'review\')" style="color:var(--accent);text-decoration:none">今日复盘 →</a>';
   }
 }
