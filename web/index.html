@@ -2114,6 +2114,8 @@ body.side-mini .side-btn .s-lb{display:none}
 :root{--rvh-c0:#3b82f6;--rvh-c1:#22b8cf;--rvh-c2:#94a3b8;--rvh-c3:#f59e0b;--rvh-c4:#ef4444;--rvh-c5:#7f1d1d}
 :root[data-theme="light"]{--rvh-c0:#2563eb;--rvh-c1:#0891b2;--rvh-c2:#9aa0b4;--rvh-c3:#d97706;--rvh-c4:#dc2626;--rvh-c5:#7f1d1d}
 :root[data-theme="glass"]{--rvh-c0:#2f6fe4;--rvh-c1:#0f8fa8;--rvh-c2:#7c8698;--rvh-c3:#c47a06;--rvh-c4:#d02a1f;--rvh-c5:#6f1a1a}
+/* 暗色下 c4 用纯红底会让白字发灰，提亮一档保证 4.5:1；c0/c1 也各提一档 */
+:root[data-theme="dark"]{--rvh-c0:#3b82f6;--rvh-c1:#14b8c4;--rvh-c2:#8b97a8;--rvh-c3:#f59e0b;--rvh-c4:#ef4444;--rvh-c5:#b91c1c}
 
 /* ---------------- 顶部统计条 ---------------- */
 .rvh-kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-bottom:14px}
@@ -2228,6 +2230,99 @@ body.side-mini .side-btn .s-lb{display:none}
 .rvh-empty b{color:var(--tx2)}
 .rvh-note{font-size:11.5px;color:var(--tx3);line-height:1.65;margin-top:8px}
 .rvh-note code{background:var(--bg2);padding:1px 4px;border-radius:4px;font-size:11px}
+/* ---------------- 详情抽屉 ---------------- */
+.rvh-mask{position:fixed;inset:0;background:rgba(15,20,30,.42);z-index:160;opacity:0;
+  pointer-events:none;transition:opacity .2s}
+.rvh-mask.on{opacity:1;pointer-events:auto}
+.rvh-drawer{position:fixed;top:0;right:0;bottom:0;width:min(920px,92vw);z-index:161;
+  background:var(--bg);border-left:1px solid var(--line);box-shadow:-12px 0 40px rgba(16,24,40,.16);
+  display:flex;flex-direction:column;transform:translateX(100%);
+  transition:transform .26s cubic-bezier(.4,0,.2,1)}
+.rvh-drawer.open{transform:none}
+.rvh-dh{flex:none;height:56px;display:flex;align-items:center;gap:10px;padding:0 16px;
+  border-bottom:1px solid var(--line);background:var(--card)}
+.rvh-dh .t{font-size:15px;font-weight:700;color:var(--tx)}
+.rvh-dh .t i{font-style:normal;font-size:12px;font-weight:400;color:var(--tx3);margin-left:6px}
+.rvh-dh .x{margin-left:auto;width:36px;height:36px;border-radius:10px;border:1px solid var(--line);
+  background:var(--card);color:var(--tx2);cursor:pointer;font-size:16px;display:flex;
+  align-items:center;justify-content:center}
+.rvh-dh .x:hover{color:var(--up);border-color:var(--up-line)}
+.rvh-body{flex:1;display:flex;min-height:0}
+/* 左：迷你日期列表 */
+.rvh-dlist{width:168px;flex:none;border-right:1px solid var(--line);overflow:auto;padding:8px}
+.rvh-dlist-item{padding:8px 10px;border-radius:9px;cursor:pointer;font-size:12.5px;
+  display:flex;align-items:center;gap:6px;color:var(--tx2);font-variant-numeric:tabular-nums}
+.rvh-dlist-item:hover{background:var(--bg2)}
+.rvh-dlist-item.on{background:var(--accent-bg);color:var(--accent);font-weight:650}
+.rvh-dlist-item .dot{width:7px;height:7px;border-radius:50%;flex:none}
+.rvh-dlist-item .n{margin-left:auto;font-size:11px;color:var(--tx3)}
+/* 右：详情主体 */
+.rvh-dmain{flex:1;overflow:auto;padding:16px 18px 28px;min-width:0}
+.rvh-dhead{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:12px}
+.rvh-dhead .bd{font-size:15px;font-weight:700;color:#fff;border-radius:9px;padding:3px 11px;
+  font-variant-numeric:tabular-nums}
+.rvh-dhead .pos{font-size:12.5px;color:var(--tx2)}
+.rvh-dhead .pos b{color:var(--tx);font-variant-numeric:tabular-nums}
+.rvh-mgrid{display:grid;grid-template-columns:repeat(3,1fr);gap:9px}
+.rvh-m{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px 12px;min-width:0}
+.rvh-m .k{font-size:11px;color:var(--tx3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rvh-m .v{font-size:17px;font-weight:700;color:var(--tx);margin-top:3px;
+  font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rvh-m .v small{font-size:11px;font-weight:500;color:var(--tx3);margin-left:2px}
+.rvh-m .d{font-size:11px;margin-top:2px;font-variant-numeric:tabular-nums}
+/* 双口径对照表 */
+.rvh-cmp{width:100%;border-collapse:collapse;font-size:12.5px;margin-top:4px;
+  font-variant-numeric:tabular-nums}
+.rvh-cmp th,.rvh-cmp td{padding:7px 10px;border-bottom:1px solid var(--line2);text-align:right}
+.rvh-cmp th:first-child,.rvh-cmp td:first-child{text-align:left;color:var(--tx2)}
+.rvh-cmp th{font-size:11px;color:var(--tx3);font-weight:500;background:var(--bg2)}
+.rvh-cmp tr:last-child td{border-bottom:0}
+.rvh-cmp .rev{color:#c2410c;font-weight:600}
+.rvh-cmp .same{color:var(--tx3)}
+/* AI 全文 */
+.rvh-ai{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px 14px}
+.rvh-ai .stage{font-size:13px;font-weight:700;color:var(--accent);margin-bottom:6px}
+.rvh-ai p{font-size:12.5px;line-height:1.75;color:var(--tx2);margin:0 0 8px}
+.rvh-ai .row{font-size:12.5px;line-height:1.7;color:var(--tx2);margin-top:6px}
+.rvh-ai .row b{color:var(--tx)}
+/* 题材 / 梯队 */
+.rvh-secs{display:grid;grid-template-columns:1fr 1fr;gap:9px}
+.rvh-sec{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px 12px}
+.rvh-sec .nm{font-size:12.5px;color:var(--tx);display:flex;gap:8px}
+.rvh-sec .nm b{font-variant-numeric:tabular-nums;margin-left:auto}
+.rvh-sec .ld{font-size:11px;color:var(--tx3);margin-top:2px}
+.rvh-tier{display:flex;gap:8px;flex-wrap:wrap;margin-top:4px}
+.rvh-tier span{font-size:11.5px;background:var(--bg2);border:1px solid var(--line);
+  border-radius:7px;padding:3px 8px;color:var(--tx2);font-variant-numeric:tabular-nums}
+.rvh-tier span b{color:var(--tx)}
+/* 相似日 */
+.rvh-sim{display:grid;grid-template-columns:repeat(3,1fr);gap:9px}
+.rvh-simc{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px 12px;
+  cursor:pointer;transition:border-color .15s}
+.rvh-simc:hover{border-color:var(--accent-line)}
+.rvh-simc .d{font-size:13px;font-weight:700;color:var(--tx)}
+.rvh-simc .x{font-size:11px;color:var(--tx3);margin-top:3px;font-variant-numeric:tabular-nums}
+.rvh-simc .f{font-size:11.5px;margin-top:5px;font-variant-numeric:tabular-nums}
+/* 底部操作 */
+.rvh-dfoot{display:flex;gap:8px;margin-top:16px;padding-top:12px;border-top:1px solid var(--line)}
+@media(max-width:900px){
+  .rvh-drawer{width:100vw;border-left:0}
+  .rvh-body{flex-direction:column}
+  .rvh-dlist{width:auto;border-right:0;border-bottom:1px solid var(--line);
+    display:flex;gap:6px;overflow-x:auto;padding:8px;flex:none;max-height:96px}
+  .rvh-dlist-item{flex:none;flex-direction:column;gap:2px;padding:6px 10px;min-height:44px;
+    justify-content:center}
+  .rvh-dlist-item .n{margin-left:0;font-size:10px}
+  .rvh-mgrid{grid-template-columns:repeat(2,1fr)}
+  /* 对照表 4 列在 390px 下会横向撑破，手机上把「重算」列收进修订量（修订量=重算−存档） */
+  .rvh-cmp th,.rvh-cmp td{padding:7px 6px;font-size:12px}
+  .rvh-cmp th:nth-child(3),.rvh-cmp td:nth-child(3){display:none}
+  .rvh-cmp th:nth-child(2){white-space:normal;line-height:1.3}
+  .rvh-secs{grid-template-columns:1fr}
+  .rvh-sim{grid-template-columns:1fr}
+  .rvh-dmain{padding:12px 12px 24px}
+}
+
 
 /* ---------------- 手机 ---------------- */
 @media(max-width:900px){
@@ -10601,7 +10696,458 @@ function bindCardEvents(){
   });
 }
 
-/* ---------------- ⑥ 详情（第 4 批实现） ---------------- */
+/* ======================================================================
+   复盘历史 · 详情抽屉（第 4 批）
+   点卡片/格子 → 右侧抽屉（手机全屏），左侧迷你日期列表快速切换。
+   双口径对照表是唯一出现「重算值」的地方；存档列原样显示。
+   ====================================================================== */
+
+function rvhEnsureDrawer(){
+  var box = document.getElementById('rvhDrawer');
+  if(box) return box;
+  box = document.createElement('div');
+  box.id = 'rvhDrawer';
+  box.innerHTML =
+    '<div class="rvh-mask" id="rvhMask"></div>' +
+    '<aside class="rvh-drawer" id="rvhDrawerPanel" role="dialog" aria-modal="true">' +
+      '<div class="rvh-dh"><span class="t" id="rvhDTitle">详情</span>' +
+      '<button class="x" id="rvhDClose" aria-label="关闭">✕</button></div>' +
+      '<div class="rvh-body"><div class="rvh-dlist" id="rvhDList"></div>' +
+      '<div class="rvh-dmain" id="rvhDMain"></div></div>' +
+    '</aside>';
+  document.body.appendChild(box);
+  document.getElementById('rvhMask').addEventListener('click', rvhClose);
+  document.getElementById('rvhDClose').addEventListener('click', rvhClose);
+  document.addEventListener('keydown', function(e){
+    if(e.key === 'Escape' && document.getElementById('rvhDrawerPanel').classList.contains('open')) rvhClose();
+  });
+  return box;
+}
+
+function rvhDrawer(date, fromCal){
+  rvhEnsureDrawer();
+  rvhS.cur = date;
+  var panel = document.getElementById('rvhDrawerPanel');
+  var mask = document.getElementById('rvhMask');
+  mask.classList.add('on');
+  panel.classList.add('open');
+  document.body.style.overflow = 'hidden';
+  rvhDRenderList();
+  rvhDLoad(date);
+  // 同步主列表选中态（不重建 DOM，避免丢图表）
+  var w = $('rvhBody');
+  if(w){
+    w.querySelectorAll('.rvh-cell').forEach(function(el){
+      el.classList.toggle('on', el.getAttribute('data-date') === date);
+    });
+    w.querySelectorAll('.rvh-card').forEach(function(el){
+      el.classList.toggle('on', el.getAttribute('data-date') === date);
+    });
+  }
+}
+
+function rvhClose(){
+  var panel = document.getElementById('rvhDrawerPanel');
+  var mask = document.getElementById('rvhMask');
+  if(!panel) return;
+  panel.classList.remove('open');
+  mask.classList.remove('on');
+  document.body.style.overflow = '';
+}
+
+function rvhDRenderList(){
+  var box = document.getElementById('rvhDList');
+  if(!box) return;
+  var rows = rvhS.all.slice();
+  var h = '';
+  rows.forEach(function(x){
+    var t = x.temp && x.temp.value != null ? x.temp.value : null;
+    var cls = t == null ? 'var(--tx3)' : 'var(--rvh-c' + rvhC(t) + ')';
+    h += '<div class="rvh-dlist-item' + (x.date === rvhS.cur ? ' on' : '') + '" data-date="' + x.date + '">' +
+      '<span class="dot" style="background:' + cls + '"></span>' +
+      '<span>' + rvhMd(x.date) + '</span>' +
+      '<span class="n">' + rvhNum(x.breadth.up_limit) + '</span></div>';
+  });
+  box.innerHTML = h;
+  box.querySelectorAll('.rvh-dlist-item').forEach(function(el){
+    el.addEventListener('click', function(){
+      var d = el.getAttribute('data-date');
+      if(d === rvhS.cur) return;
+      rvhS.cur = d;
+      box.querySelectorAll('.rvh-dlist-item').forEach(function(e2){
+        e2.classList.toggle('on', e2.getAttribute('data-date') === d);
+      });
+      rvhDLoad(d);
+      var main = document.getElementById('rvhDMain');
+      if(main) main.scrollTop = 0;
+    });
+  });
+  var on = box.querySelector('.rvh-dlist-item.on');
+  if(on) on.scrollIntoView({ block: 'nearest' });
+}
+
+function rvhDLoad(date){
+  var main = document.getElementById('rvhDMain');
+  var title = document.getElementById('rvhDTitle');
+  if(!main) return;
+  if(title) title.innerHTML = rvhMd(date) + ' 复盘<i>' + rvhWk(date) + '</i>';
+  var cached = rvhS.detailCache[date];
+  if(cached){ main.innerHTML = rvhDHTML(date, cached); rvhDBind(main, date, cached); return; }
+  main.innerHTML = '<div class="load"><span class="spin"></span>读取 ' + esc(date) + ' 存档…</div>';
+  api('/api/review/history?date=' + encodeURIComponent(date)).then(function(r){
+    rvhS.detailCache[date] = r;
+    if(rvhS.cur !== date) return;
+    main.innerHTML = rvhDHTML(date, r);
+    rvhDBind(main, date, r);
+  }).catch(function(e){
+    main.innerHTML = '<div class="rvh-empty">存档读取失败：' + esc(errText(e)) + '</div>';
+  });
+}
+
+function rvhDHTML(date, r){
+  if(!r || !r.ok) return '<div class="rvh-empty">这一天没有存档</div>';
+  var d = r.data || {}, ai = r.ai || {}, dv = r.derived || {};
+  var br = d.breadth || {}, ld = d.ladder || {};
+  var idx = {}, amt = null;
+  (d.indices || []).forEach(function(x){
+    if(x.code === 'amount') amt = x.price; else idx[x.code] = x;
+  });
+  var t = dv.temp || {};
+  var dl = (dv.delta) || {};
+  var pos = dv.pos || {};
+  var h = '';
+
+  /* 头部：温度徽标 + 仓位 + 分段 */
+  h += '<div class="rvh-dhead">';
+  h += '<span class="bd ' + rvhTone(t.value) + '">温度 ' + rvhNum(t.value, 1) + '</span>';
+  h += '<span class="pos">建议仓位 <b>' + esc(pos.text || '—') + '</b>' +
+       (pos.band ? ' · ' + esc(pos.band) : '') + '</span>';
+  if(dv.cycle) h += '<span class="pos">分段 <b>' + esc(dv.cycle.stage) + '</b></span>';
+  if(dv.phase) h += '<span class="pos">上游情绪 <b>' + esc(PHASE_LABEL[dv.phase] || dv.phase) + '</b></span>';
+  if((dv.extreme || []).length) h += '<span class="pos" style="color:#b45309">' +
+    esc(dv.extreme.join(' · ')) + '</span>';
+  if(t.value == null) h += '<span class="pos" style="color:var(--tx3)">温度缺失：' +
+    esc(t.reason || '该日无快照') + '</span>';
+  h += '</div>';
+
+  /* 结构化指标卡（含 delta） */
+  var items = [];
+  var sh = idx.sh000001 || {}, sz = idx.sz399001 || {}, cy = idx.sz399006 || {};
+  items.push(['上证指数', rvhNum(sh.price, 2), rvhPct(sh.change_pct), null]);
+  items.push(['深证成指', rvhNum(sz.price, 2), rvhPct(sz.change_pct), null]);
+  items.push(['创业板指', rvhNum(cy.price, 2), rvhPct(cy.change_pct), null]);
+  items.push(['两市成交额', rvhNum(amt), '<small>亿</small>', rvhDeltaCell(dl.amount, '亿', 0)]);
+  items.push(['上涨 / 下跌', rvhNum(br.up) + '<small>/' + rvhNum(br.down) + '</small>',
+    '<small>家</small>', rvhDeltaCell(dl.up, '家', 0)]);
+  items.push(['平盘', rvhNum(br.flat), '<small>家</small>', null]);
+  items.push(['涨停 / 跌停', rvhNum(br.up_limit) + '<small>/' + rvhNum(br.down_limit) + '</small>',
+    '<small>家</small>', rvhDeltaCell(dl.up_limit, '家', 0)]);
+  items.push(['最高连板', rvhNum(ld.max_height) + '<small>板</small>',
+    ld.rate != null ? '连板率 ' + (ld.rate * 100).toFixed(1) + '%' : '', null]);
+  items.push(['涨停梯队', rvhNum(ld.up_count) + '<small>只</small>', '', null]);
+  h += '<div class="rvh-mgrid">';
+  items.forEach(function(it){
+    h += '<div class="rvh-m"><div class="k">' + esc(it[0]) + '</div>' +
+      '<div class="v">' + it[1] + (it[2] && it[2].indexOf('<small>') < 0 ? '<small>' + it[2] + '</small>' : '') + '</div>' +
+      (it[3] ? '<div class="d">' + it[3] + '</div>' : '') + '</div>';
+  });
+  h += '</div>';
+
+  /* 双口径对照表 */
+  h += '<div class="rvh-h" style="margin-top:16px">双口径对照 <span class="sub">' +
+    '存档 = 当天 15:05 固化快照（不改）· 重算 = 本地日线收盘价 × 交易所涨停价</span></div>';
+  h += rvhCmpHTML(br, r.recomputed);
+
+  /* 题材榜 / 梯队快照 */
+  var snap = r.snapshot || {};
+  if((snap.top || []).length || (snap.tiers || []).length){
+    h += '<div class="rvh-h" style="margin-top:16px">当日强势题材与梯队 <span class="sub">固化时点的快照</span></div>';
+    h += '<div class="rvh-secs">';
+    h += '<div class="rvh-sec"><div style="font-size:11.5px;color:var(--tx3);margin-bottom:5px">领涨板块</div>';
+    (snap.top || []).slice(0, 5).forEach(function(x){
+      h += '<div class="nm"><span>' + esc(x.name) + '</span><b>' + rvhPct(x.chg) + '</b></div>' +
+        (x.leader ? '<div class="ld">龙头 ' + esc(x.leader) + '</div>' : '');
+    });
+    h += '</div>';
+    h += '<div class="rvh-sec"><div style="font-size:11.5px;color:var(--tx3);margin-bottom:5px">连板梯队</div>' +
+      '<div class="rvh-tier">';
+    (snap.tiers || []).forEach(function(x){
+      h += '<span>' + esc(x.name) + ' <b>' + x.count + '</b></span>';
+    });
+    h += '</div>';
+    var withNames = (snap.tiers || []).filter(function(x){ return (x.names || []).length; });
+    withNames.forEach(function(x){
+      h += '<div class="ld" style="font-size:11px;color:var(--tx3);margin-top:4px">' +
+        esc(x.name) + '：' + esc((x.names || []).join('、')) + '</div>';
+    });
+    h += '</div></div>';
+  }
+
+  /* AI 全文 */
+  h += '<div class="rvh-h" style="margin-top:16px">AI 解读 <span class="sub">按当天存档数据生成，不随重算改写</span></div>';
+  if(ai && ai.ok){
+    h += '<div class="rvh-ai">';
+    if(ai.stage) h += '<div class="stage">' + esc(ai.stage) + '</div>';
+    if(ai.summary) h += '<p>' + esc(ai.summary) + '</p>';
+    (ai.mainlines || []).forEach(function(x){
+      h += '<div class="row"><b>' + esc(x.name) + '</b>：' + esc(x.note || '') + '</div>';
+    });
+    if(ai.advice){
+      [['position', '仓位'], ['rhythm', '节奏'], ['risk', '风控']].forEach(function(p){
+        if(ai.advice[p[0]]) h += '<div class="row"><b>' + p[1] + '</b>：' + esc(ai.advice[p[0]]) + '</div>';
+      });
+    }
+    (ai.variables || []).forEach(function(x){
+      h += '<div class="row"><b>' + esc(x.name) + '</b>：' + esc(x.note || '') + '</div>';
+    });
+    h += '</div>';
+  } else {
+    h += '<div class="rvh-note">当天没有 AI 解读（生成时 LLM 未启用或未配置）。</div>';
+  }
+
+  /* 相似历史日 */
+  var sim = r.similar || {};
+  h += '<div class="rvh-h" style="margin-top:16px">相似历史日 <span class="sub">' +
+    '温度 / 涨停数 / 涨跌结构 三维标准化距离取最像的 3 天</span></div>';
+  if(sim.ok && (sim.items || []).length){
+    h += '<div class="rvh-sim">';
+    sim.items.forEach(function(x){
+      var f = x.fwd || {};
+      h += '<div class="rvh-simc" data-date="' + x.date + '"><div class="d">' + rvhMd(x.date) + '</div>' +
+        '<div class="x">温度 ' + rvhNum(x.temp, 1) + ' · 涨停 ' + x.up_limit + ' · 上涨占比 ' + x.up_pct + '%</div>' +
+        '<div class="f">后3日 ' + (f.fwd3 ? rvhPct(f.fwd3.pct) : '样本不足') +
+        ' · 后5日 ' + (f.fwd5 ? rvhPct(f.fwd5.pct) : '样本不足') + '</div></div>';
+    });
+    h += '</div>';
+    h += '<div class="rvh-note">样本 ' + esc(sim.sample_from) + ' ~ ' + esc(sim.sample_to) +
+      ' 共 ' + sim.n_days + ' 天（仅含温度真值齐全的日子）；后 3/5 日指其后第 3/5 个存档交易日的沪指涨跌。' +
+      '<b>这是后验统计，不构成预测。</b></div>';
+  } else {
+    h += '<div class="rvh-note">相似日样本不足（' + esc(sim.reason || '该日特征缺失') + '）。</div>';
+  }
+
+  /* 底部：导出图片 */
+  h += '<div class="rvh-dfoot">' +
+    '<button class="btn primary" id="rvhShare">导出卡片图</button>' +
+    '<button class="btn" id="rvhGotoDay">看当天复盘</button></div>';
+  return h;
+}
+
+function rvhDeltaCell(v, unit, dec){
+  if(v == null) return '';
+  var c = v > 0 ? 'var(--up)' : v < 0 ? 'var(--down)' : 'var(--tx3)';
+  return '<span style="color:' + c + '">较前一日 ' + (v > 0 ? '+' : '') + rvhNum(v, dec) + unit + '</span>';
+}
+
+function rvhCmpHTML(br, rc){
+  var rows = [['涨停', 'up_limit'], ['跌停', 'down_limit'], ['平盘', 'flat'],
+              ['上涨', 'up'], ['下跌', 'down']];
+  var h = '<table class="rvh-cmp"><thead><tr><th>口径项</th><th>存档（15:05 快照）</th>' +
+    '<th>重算（本地日线）</th><th>修订量</th></tr></thead><tbody>';
+  var hasRc = rc && rc.up_limit != null;
+  var anyRev = false;
+  rows.forEach(function(r){
+    var a = br[r[1]], b = hasRc ? rc[r[1]] : null;
+    var diff = (a != null && b != null) ? b - a : null;
+    if(diff) anyRev = true;
+    h += '<tr><td>' + r[0] + '</td><td>' + rvhNum(a) + '</td><td>' + (hasRc ? rvhNum(b) : '—') + '</td>' +
+      '<td>' + (diff == null ? '<span class="same">—</span>'
+        : (diff === 0 ? '<span class="same">0</span>'
+          : '<span class="rev">' + (diff > 0 ? '+' : '') + diff + '</span>')) + '</td></tr>';
+  });
+  h += '</tbody></table>';
+  h += '<div class="rvh-note">' + (hasRc
+    ? (anyRev ? '存档与重算存在差异：供应商收盘后会修订涨跌家数，存档保持原样以保证可审计，差额即修订量。'
+              : '存档与重算完全一致，供应商当日未修订。')
+    : '重算值不可用：该日本地日线未落库或数据源未就绪。') +
+    (hasRc && rc.vendor ? '（重算已优先采用供应商已发布的修订值）' : '') + '</div>';
+  return h;
+}
+
+function rvhDBind(main, date, r){
+  var close = main.querySelector('#rvhDClose');
+  var sims = main.querySelectorAll('.rvh-simc');
+  sims.forEach(function(el){
+    el.addEventListener('click', function(){
+      var d = el.getAttribute('data-date');
+      var exist = rvhS.all.some(function(x){ return x.date === d; });
+      if(!exist) return;
+      rvhS.cur = d;
+      var list = document.getElementById('rvhDList');
+      if(list) list.querySelectorAll('.rvh-dlist-item').forEach(function(e){
+        e.classList.toggle('on', e.getAttribute('data-date') === d);
+      });
+      rvhDLoad(d);
+      var m2 = document.getElementById('rvhDMain'); if(m2) m2.scrollTop = 0;
+    });
+  });
+  var share = main.querySelector('#rvhShare');
+  if(share) share.addEventListener('click', function(){ rvhShareImage(date, r); });
+  var go = main.querySelector('#rvhGotoDay');
+  if(go) go.addEventListener('click', function(){
+    rvhClose();
+    if(rvhS.items.length && rvhS.items[0].date === date){ switchTab('review'); }
+  });
+}
+
+/* ---------------- 分享图（纯 canvas 绘制，不依赖截图库） ---------------- */
+function rvhShareImage(date, r){
+  var dv = (r && r.derived) || {};
+  var d = (r && r.data) || {};
+  var br = d.breadth || {};
+  var ai = r && r.ai || {};
+  var W = 900, H = 560, S = 2;          // 2x 输出，微信里放大不糊
+  var cv = document.createElement('canvas');
+  cv.width = W * S; cv.height = H * S;
+  var g = cv.getContext('2d');
+  g.scale(S, S);
+
+  var temp = dv.temp ? dv.temp.value : null;
+  var tone = temp == null ? '#94a3b8'
+    : ['#2563eb', '#0891b2', '#9aa0b4', '#d97706', '#dc2626'][rvhC(temp)];
+
+  // 背景
+  var bgGrad = g.createLinearGradient(0, 0, W, H);
+  bgGrad.addColorStop(0, '#f7f8fc');
+  bgGrad.addColorStop(1, '#eef1fb');
+  g.fillStyle = bgGrad;
+  g.fillRect(0, 0, W, H);
+
+  // 顶部渐变条
+  var top = g.createLinearGradient(0, 0, W, 0);
+  top.addColorStop(0, '#6366f1');
+  top.addColorStop(1, '#a855f7');
+  g.fillStyle = top;
+  g.fillRect(0, 0, W, 6);
+
+  // 标题
+  g.fillStyle = '#1e2937';
+  g.font = '700 26px -apple-system,"PingFang SC","Microsoft YaHei",sans-serif';
+  g.fillText('牛来选股面板 · 复盘', 48, 62);
+  g.fillStyle = '#9aa0b4';
+  g.font = '400 15px -apple-system,"PingFang SC","Microsoft YaHei",sans-serif';
+  g.fillText(date + ' ' + rvhWk(date) + ' · 当天存档快照', 48, 88);
+
+  // 温度大卡
+  g.fillStyle = '#fff';
+  rr(g, 48, 112, 300, 150, 18); g.fill();
+  g.fillStyle = '#9aa0b4';
+  g.font = '400 14px -apple-system,"PingFang SC","Microsoft YaHei",sans-serif';
+  g.fillText('市场温度', 72, 146);
+  g.fillStyle = tone;
+  g.font = '700 54px -apple-system,"PingFang SC","Microsoft YaHei",sans-serif';
+  g.fillText(temp == null ? '—' : String(temp), 72, 208);
+  g.fillStyle = '#4b5064';
+  g.font = '400 14px -apple-system,"PingFang SC","Microsoft YaHei",sans-serif';
+  g.fillText((dv.pos && dv.pos.band ? dv.pos.band + ' · ' : '') +
+             (dv.pos && dv.pos.text ? '建议仓位 ' + dv.pos.text : ''), 72, 238);
+
+  // 右侧四格数字
+  var cells = [
+    ['涨停', br.up_limit, '#dc2626'],
+    ['跌停', br.down_limit, '#047857'],
+    ['最高连板', dv.max_height != null ? dv.max_height + ' 板' : null, '#1e2937'],
+    ['成交额', dv.amount != null ? Math.round(dv.amount) + ' 亿' : null, '#1e2937'],
+  ];
+  cells.forEach(function(c, i){
+    var x = 372 + (i % 2) * 258, y = 112 + Math.floor(i / 2) * 82;
+    g.fillStyle = '#fff';
+    rr(g, x, y, 240, 70, 14); g.fill();
+    g.fillStyle = '#9aa0b4';
+    g.font = '400 13px -apple-system,"PingFang SC","Microsoft YaHei",sans-serif';
+    g.fillText(c[0], x + 18, y + 26);
+    g.fillStyle = c[2];
+    g.font = '700 26px -apple-system,"PingFang SC","Microsoft YaHei",sans-serif';
+    g.fillText(c[1] == null ? '—' : String(c[1]), x + 18, y + 56);
+  });
+
+  // 摘要
+  g.fillStyle = '#fff';
+  rr(g, 48, 286, 804, 100, 18); g.fill();
+  g.fillStyle = '#9aa0b4';
+  g.font = '400 13px -apple-system,"PingFang SC","Microsoft YaHei",sans-serif';
+  g.fillText('AI 一句话', 72, 312);
+  g.fillStyle = '#1e2937';
+  g.font = '400 17px -apple-system,"PingFang SC","Microsoft YaHei",sans-serif';
+  wrapText(g, (dv.ai_one || '（当日无 AI 摘要）'), 72, 340, 756, 26, 2);
+
+  // 第三行：涨跌家数 + 分段 + 上游情绪
+  g.fillStyle = '#fff';
+  rr(g, 48, 400, 804, 62, 16); g.fill();
+  var br2 = (r && r.data && r.data.breadth) || {};
+  var parts = [
+    ['上涨', br2.up, '#dc2626'], ['下跌', br2.down, '#047857'], ['平盘', br2.flat, '#4b5064']
+  ];
+  parts.forEach(function(pp, i){
+    var x = 72 + i * 150;
+    g.fillStyle = '#9aa0b4';
+    g.font = '400 12px -apple-system,"PingFang SC","Microsoft YaHei",sans-serif';
+    g.fillText(pp[0], x, 424);
+    g.fillStyle = pp[2];
+    g.font = '700 20px -apple-system,"PingFang SC","Microsoft YaHei",sans-serif';
+    g.fillText(pp[1] == null ? '—' : String(pp[1]), x, 450);
+  });
+  g.fillStyle = '#9aa0b4';
+  g.font = '400 12px -apple-system,"PingFang SC","Microsoft YaHei",sans-serif';
+  g.fillText('分段', 552, 424);
+  g.fillStyle = '#6366f1';
+  g.font = '700 20px -apple-system,"PingFang SC","Microsoft YaHei",sans-serif';
+  g.fillText((dv.cycle && dv.cycle.stage) || '—', 552, 450);
+  g.fillStyle = '#9aa0b4';
+  g.font = '400 12px -apple-system,"PingFang SC","Microsoft YaHei",sans-serif';
+  g.fillText('上游情绪', 700, 424);
+  g.fillStyle = '#4b5064';
+  g.font = '600 18px -apple-system,"PingFang SC","Microsoft YaHei",sans-serif';
+  g.fillText(PHASE_LABEL[dv.phase] || dv.phase || '—', 700, 450);
+
+  // 底部
+  g.fillStyle = '#9aa0b4';
+  g.font = '400 12px -apple-system,"PingFang SC","Microsoft YaHei",sans-serif';
+  g.fillText('数据为当天收盘固化存档，双口径差异见站内详情 · 仅供学习研究，不构成投资建议', 48, H - 46);
+  g.fillStyle = '#6366f1';
+  g.font = '600 13px -apple-system,"PingFang SC","Microsoft YaHei",sans-serif';
+  g.fillText('NiuCap', 48, H - 24);
+
+  cv.toBlob(function(blob){
+    var url = URL.createObjectURL(blob);
+    var a = document.createElement('a');
+    a.href = url;
+    a.download = 'niucap-review-' + date + '.png';
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    setTimeout(function(){ URL.revokeObjectURL(url); }, 3000);
+    if(window.toast) toast('卡片图已生成：' + a.download);
+  }, 'image/png');
+}
+
+function rr(g, x, y, w, h, r){
+  g.beginPath();
+  g.moveTo(x + r, y);
+  g.arcTo(x + w, y, x + w, y + h, r);
+  g.arcTo(x + w, y + h, x, y + h, r);
+  g.arcTo(x, y + h, x, y, r);
+  g.arcTo(x, y, x + w, y, r);
+  g.closePath();
+}
+
+function wrapText(g, text, x, y, maxW, lh, maxLines){
+  var line = '', lines = [];
+  for(var i = 0; i < text.length; i++){
+    var test = line + text[i];
+    if(g.measureText(test).width > maxW && line){
+      lines.push(line); line = text[i];
+      if(lines.length >= maxLines) break;
+    } else line = test;
+  }
+  if(lines.length < maxLines && line) lines.push(line);
+  if(lines.length >= maxLines && line && lines.length === maxLines){
+    lines[maxLines - 1] = lines[maxLines - 1].slice(0, -1) + '…';
+  }
+  lines.forEach(function(l, i){ g.fillText(l, x, y + i * lh); });
+}
+
+/* ---------------- ⑥ 详情入口 ---------------- */
 function rvhOpen(date, fromCal){
   if(typeof rvhDrawer === 'function') return rvhDrawer(date, fromCal);
   // 抽屉还没就位时：只做选中高亮，不重建整页（重建会丢掉热力图选中态与图表）

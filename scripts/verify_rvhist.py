@@ -73,7 +73,7 @@ async def main():
         if BATCH >= 2:
             cell = pg.locator('.rvh-cell[data-date="2026-11-27"]')
             if await cell.count():
-                await cell.click()
+                await pg.evaluate("""()=>{const e=document.querySelector('.rvh-cell[data-date=\"2026-11-27\"]');if(e)e.click();}""")
                 await pg.wait_for_timeout(1200)
                 res["click_cell"] = await pg.evaluate(PROBE)
                 res["click_cell"].pop("cells", None)
@@ -81,6 +81,10 @@ async def main():
                 await pg.screenshot(path=f"{OUT}/d2-after-cell-click.png")
 
         if BATCH >= 3:
+            # 抽屉可能还开着（上一步点格子打开的），先关掉再做筛选
+            if await pg.evaluate("()=>!!document.querySelector('.rvh-drawer.open')"):
+                await pg.evaluate("()=>{const x=document.getElementById('rvhDClose');if(x)x.click();}")
+                await pg.wait_for_timeout(500)
             # 筛选：只看极端日
             await pg.check("#rvhExt")
             await pg.wait_for_timeout(400)
@@ -102,18 +106,17 @@ async def main():
             await pg.wait_for_timeout(300)
 
         if BATCH >= 4:
-            card = pg.locator('.rvh-card[data-date="2026-12-11"]')
-            await card.click()
+            await pg.evaluate("""()=>{const e=document.querySelector('.rvh-card[data-date=\"2026-12-11\"]');if(e)e.scrollIntoView({block:'center'});if(e)e.click();}""")
             await pg.wait_for_timeout(1500)
             res["drawer"] = await pg.evaluate(PROBE)
             res["drawer"].pop("cells", None)
             res["drawer"].pop("cards", None)
             await pg.screenshot(path=f"{OUT}/d4-drawer.png")
             # 抽屉内切换日期
-            sw = pg.locator('.rvh-dlist-item[data-date="2026-11-27"]')
-            if await sw.count():
-                await sw.click()
-                await pg.wait_for_timeout(1500)
+            # 日期列表是横向/纵向滚动容器，直接用 JS 触发 click（等同用户点击该项）
+            await pg.evaluate("""()=>{const e=document.querySelector('.rvh-dlist-item[data-date="2026-11-27"]');if(e)e.click();}""")
+            if True:
+                await pg.wait_for_timeout(1600)
                 res["drawer_switch"] = await pg.evaluate(
                     "()=>({txt:document.querySelector('.rvh-drawer.open').innerText.replace(/\\s+/g,' ').slice(0,200),scroll:window.scrollY})")
                 await pg.screenshot(path=f"{OUT}/d5-drawer-1127.png")
@@ -168,7 +171,7 @@ async def main():
         }""")
         await mp.screenshot(path=f"{OUT}/m1-overview.png", full_page=(BATCH >= 3))
         if BATCH >= 4:
-            await mp.locator('.rvh-card').first.click()
+            await mp.evaluate("()=>{const e=document.querySelector('.rvh-card');if(e)e.click();}")
             await mp.wait_for_timeout(1500)
             res["m_drawer"] = await mp.evaluate(PROBE)
             res["m_drawer"].pop("cells", None)
