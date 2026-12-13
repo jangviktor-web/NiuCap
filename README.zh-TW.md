@@ -31,7 +31,7 @@
 
 <br>
 
-![市場榜單](docs/screenshots/01-dashboard.webp)
+![市場榜單](docs/screenshots/01-dashboard.webp?v=20261213)
 
 <div align="center">
 
@@ -49,12 +49,12 @@
 
 | | |
 | :---: | :---: |
-| **📊 市場榜單 — 溫度 / 寬度 / 六大榜單**<br>指數、市場溫度 13 維、漲跌分布與漲幅榜一屏看清 | **🐂 牛熊速查 — 0~100 溫度 + 倉位建議**<br>估值 / 資金 / 情緒 / 技術四類加權，六檔倉位 |
-| [![市場榜單與市場溫度](docs/demo/demo-1-dashboard.webp)](docs/demo/demo-1-dashboard.webp) | [![牛熊速查溫度計](docs/demo/demo-2-bullbear.webp)](docs/demo/demo-2-bullbear.webp) |
-| **🎯 題材雷達 + 🔥 連板梯隊**<br>板塊四維評分鎖定主線，首板到 4+ 板梯隊分組 | **📈 個股分析 — 搜代碼直達 K 線**<br>技術面結論、MA 通道、60+ 指標與多空評級 |
-| [![題材雷達與連板梯隊](docs/demo/demo-3-theme.webp)](docs/demo/demo-3-theme.webp) | [![個股分析K線](docs/demo/demo-4-stock.webp)](docs/demo/demo-4-stock.webp) |
-| **🌟 小白選股 + 🔍 策略選股**<br>四套小白方案一鍵出結果，29 個策略自由組合 | **📰 雙源快訊 + 🌗 三主題**<br>新浪 7×24 + 同花順互備，白天 / 夜間 / 液態玻璃一鍵循環 |
-| [![小白選股與策略選股](docs/demo/demo-5-screen.webp)](docs/demo/demo-5-screen.webp) | [![雙源快訊與夜間主題](docs/demo/demo-6-news-dark.webp)](docs/demo/demo-6-news-dark.webp) |
+| **🏠 新首頁 — B 風格清爽淺色**<br>指數、市場溫度 13 維、漲跌分布與宏觀風向一屏看清 | **🧭 側欄摺疊 — 分組菜單 + 飛出**<br>看盤 / 選股 / 分析 / 我的四組，一鍵摺疊成圖標欄，懸停飛出子菜單 |
+| [![新首頁市場溫度](docs/demo/demo-1-home.webp?v=20261213)](docs/demo/demo-1-home.webp?v=20261213) | [![側欄摺疊與飛出菜單](docs/demo/demo-2-sidebar.webp?v=20261213)](docs/demo/demo-2-sidebar.webp?v=20261213) |
+| **⌨️ 命令面板 — Ctrl+K 直達**<br>輸入「國家」回車跳國家隊追踪，模塊與股票一起搜 | **📈 個股分析 — 搜代碼直達 K 線**<br>命令面板輸入 600519，技術面結論、MA 通道與多空評級 |
+| [![命令面板跳國家隊追踪](docs/demo/demo-3-cmdk.webp?v=20261213)](docs/demo/demo-3-cmdk.webp?v=20261213) | [![個股分析K線](docs/demo/demo-4-stock.webp?v=20261213)](docs/demo/demo-4-stock.webp?v=20261213) |
+| **🐂 牛熊速查 + 🔥 連板梯隊**<br>0~100 溫度與倉位建議，非交易日自動回退最近交易日梯隊 | **📱 手機版 — 底部導航 + 更多彈層**<br>榜單 / 選股 / 自選 / 復盤 / 更多，22 個模塊分組一屏看全 |
+| [![牛熊速查與連板梯隊](docs/demo/demo-5-bullbear.webp?v=20261213)](docs/demo/demo-5-bullbear.webp?v=20261213) | [![手機版底部導航](docs/demo/demo-6-mobile.webp?v=20261213)](docs/demo/demo-6-mobile.webp?v=20261213) |
 
 ---
 
