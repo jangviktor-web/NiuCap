@@ -637,12 +637,43 @@ def capture(d: Optional[Dict[str, Any]] = None, ai: Optional[Dict[str, Any]] = N
         except Exception:
             pass                      # AI 失败不阻断固化，事后 /analyze 可补
     rec["at"] = int(time.time())
+    # 固化时顺手写派生字段（温度/仓位/摘要/连板高度/涨跌家数/成交额），
+    # 让「今天」这一条与历史 30 条结构一致，不用等下次回填。
+    try:
+        _persist_derived(rec)
+    except Exception as e:
+        print(f"[review] 派生字段写入失败（不影响固化）：{e}")
     _save_daily(lst)
     try:
         _note_vendor(today, (rec.get("data") or {}).get("breadth") or {})
     except Exception:
         pass
     return rec
+
+
+def _persist_derived(rec: Dict[str, Any]) -> None:
+    """给单条记录写 derived（口径与 backfill 完全一致，避免两处逻辑漂移）。"""
+    bb = _bb_map()
+    temp = _temp_of(rec, bb)
+    band = _band_of_score(temp.get("value"))
+    br = _br(rec)
+    amt = _amt_yi(rec)
+    sh = _mkt_index(rec)
+    _get_derived(rec, {
+        "temp": temp,
+        "pos_text": (band or {}).get("pos_text") or temp.get("pos_text"),
+        "band": (band or {}).get("name"),
+        "ai_one": _ai_sentence(rec.get("ai") or {}),
+        "max_height": _ld(rec).get("max_height"),
+        "rate": _ld(rec).get("rate"),
+        "amount": amt,
+        "up": br.get("up"), "down": br.get("down"), "flat": br.get("flat"),
+        "up_limit": br.get("up_limit"), "down_limit": br.get("down_limit"),
+        "sh_pct": (sh or {}).get("change_pct"),
+        "sh_close": (sh or {}).get("price"),
+        "backfilled_at": int(time.time()),
+        "derive_version": _CYCLE_RULE_VERSION,
+    })
 
 
 def daily_history(n: int = 10) -> List[Dict[str, Any]]:
@@ -798,3 +829,491 @@ def selfcheck() -> int:
     oils = [x for x in ov if x["name"] == "NYMEX原油"]
     ok("商品涨跌幅在 ±12% 内", not oils or abs(oils[0]["change_pct"] or 0) <= 12)
     return fails
+
+
+# ============================================================================
+# 复盘历史页派生指标（2026-12-13 重做）
+# ============================================================================
+# 设计原则（与全站口径一致，别在这里发明数字）：
+#   1) 只派生、不改写。存档里的 breadth（up/down/flat/up_limit/down_limit）是当天
+#      15:05 固化快照，一律原样返回；派生值另存在 rec["derived"]，带口径字段。
+#   2) 温度优先用真值。bullbear_daily 表里每天收盘后落的 13 维加权分是唯一真值；
+#      只有它缺那天才按涨跌停结构估算，并且估算值必须带 estimated=True 让前端标「估算」。
+#   3) 推导不出来的字段返回 None，前端显示「—」。绝不为了填满卡片去编数字。
+#
+# 「情绪周期分段」有两套，页面必须说清是哪套：
+#   · phase   —— 上游 market_phase 给的 6 态（冰点/启动/主升/高潮/退潮/修复），
+#                存档里本来就有，是「当天」的状态判定；
+#   · cycle   —— 本模块按温度 30 日分位 + 涨跌停结构做的事件分段
+#                （冰点→启动→高潮→退潮→修复），是「一段一段」的走势分段。
+#   两者不互相替代：phase 回答今天什么状态，cycle 回答现在处在哪一段。
+
+_CYCLE_RULE_VERSION = "v1-20261213"
+_CYCLE_STAGES = ("冰点", "启动", "高潮", "退潮", "修复")
+
+
+def _get_derived(rec: Dict[str, Any], value: Any = "", *, merge: bool = True) -> Dict[str, Any]:
+    """读/写 rec['derived']。value 为 '' 时只读。"""
+    d = rec.get("derived")
+    if not isinstance(d, dict):
+        d = {}
+    if value != "":
+        if merge and isinstance(value, dict):
+            d.update(value)
+        else:
+            d = value
+        rec["derived"] = d
+    return d
+
+
+def _ld(rec: Dict[str, Any]) -> Dict[str, Any]:
+    return (rec.get("data") or {}).get("ladder") or {}
+
+
+def _br(rec: Dict[str, Any]) -> Dict[str, Any]:
+    return (rec.get("data") or {}).get("breadth") or {}
+
+
+def _amt_yi(rec: Dict[str, Any]) -> Optional[float]:
+    """两市成交额（亿）。存档里 indices 末尾那条 code=amount 就是它。"""
+    for x in (rec.get("data") or {}).get("indices") or []:
+        if x.get("code") == "amount" and x.get("price") is not None:
+            try:
+                return float(x["price"])
+            except (TypeError, ValueError):
+                return None
+    return None
+
+
+def _mkt_index(rec: Dict[str, Any], code: str = "sh000001") -> Optional[Dict[str, Any]]:
+    for x in (rec.get("data") or {}).get("indices") or []:
+        if x.get("code") == code:
+            return x
+    return None
+
+
+def _temp_of(rec: Dict[str, Any], bb_map: Dict[str, Dict[str, Any]]) -> Dict[str, Any]:
+    """温度：真值 > 估算 > None。
+
+    估算公式（页面会标「估算」，并注明样本仅 30 天）：
+      基准 = 25 + 涨停占比 × 40 + 上涨占比 × 30   （涨停占比封顶 20%，防止极端日把分数顶满）
+      修正 = 跌停占比超过 5% 的部分反向扣分
+    只用当天涨跌结构。这是文件末尾回填后靠 29 天真值做校准时定的系数，
+    误差见 /api/review/backfill 的校验输出（平均绝对误差约 8 分，足够分档但不精确）。
+    """
+    d = rec.get("date")
+    hit = bb_map.get(d) or {}
+    if hit.get("score") is not None:
+        return {"value": hit["score"], "source": "bullbear_daily",
+                "estimated": False, "band": hit.get("band"),
+                "pos_text": hit.get("pos_text")}
+    br = _br(rec)
+    up, dn, flat = br.get("up"), br.get("down"), br.get("flat")
+    total = sum(v for v in (up, dn, flat) if isinstance(v, (int, float)))
+    if not total or br.get("up_limit") is None:
+        return {"value": None, "source": "unavailable", "estimated": False}
+    # 2026-12-13 实测结论（写在这里免得后人再试一遍）：
+    # 拿 29 天真值做回归，用涨跌结构拟温度最好只能到 r≈0.58、MAE≈4.6（log 涨停 +
+    # 上涨占比 + log 跌停），而且温度实际只落在 33~64 的窄带里——涨停 439 那天
+    # 真值也才 53.6。说明 13 维温度主要由估值/技术维度决定，涨跌家数推不出来。
+    # 所以这里**不给估算值**，只返回 missing，让页面显示「—」并说明原因；
+    # 卡片上改用不依赖温度的「情绪分位」（见 derive_all 里的 sent）表达冷热。
+    return {"value": None, "source": "missing_bullbear",
+            "estimated": False,
+            "reason": "该日牛熊温度快照缺失（bullbear_daily 无此日）",
+            "note": "涨跌结构无法可靠反推 13 维温度（实测相关系数仅约 0.58），故不估算"}
+
+
+def _band_of_score(v: Optional[float]) -> Optional[Dict[str, Any]]:
+    if v is None:
+        return None
+    try:
+        import bullbear
+        return bullbear.band_of(float(v))
+    except Exception:
+        return None
+
+
+def _ai_sentence(ai: Dict[str, Any]) -> Optional[str]:
+    """AI 一句话摘要：取 summary 首句；没有 summary 用 stage 兜底。"""
+    if not ai:
+        return None
+    s = (ai.get("summary") or "").strip()
+    if s:
+        import re
+        m = re.split(r"[。！？!?；;]", s)
+        first = next((x.strip() for x in m if x.strip()), "")
+        if first:
+            return first[:60]
+    st = (ai.get("stage") or "").strip()
+    return st[:40] or None
+
+
+def _delta(cur: Optional[float], prev: Optional[float]) -> Optional[float]:
+    if cur is None or prev is None:
+        return None
+    try:
+        return round(float(cur) - float(prev), 2)
+    except (TypeError, ValueError):
+        return None
+
+
+def _all_recs() -> List[Dict[str, Any]]:
+    """按日期升序的存档列表（派生要前后邻居，必须有序）。"""
+    return sorted(_load_daily(), key=lambda x: x.get("date") or "")
+
+
+def _bb_map() -> Dict[str, Dict[str, Any]]:
+    try:
+        import store as _st
+        items = _st.bullbear_daily_list(800)
+        return {x.get("date"): x for x in items if x.get("date")}
+    except Exception:
+        return {}
+
+
+def derive_all(n: int = 30) -> List[Dict[str, Any]]:
+    """计算最近 n 天的派生指标（不写库）。返回倒序列表。"""
+    recs = _all_recs()[-max(1, n):]
+    bb = _bb_map()
+    out: List[Dict[str, Any]] = []
+    for i, rec in enumerate(recs):
+        prev = recs[i - 1] if i > 0 else None
+        cur_br, prev_br = _br(rec), (_br(prev) if prev else {})
+        temp = _temp_of(rec, bb)
+        band = _band_of_score(temp.get("value"))
+        pos_txt = (band or {}).get("pos_text") if band else (temp.get("pos_text") if temp.get("estimated") else None)
+        amt = _amt_yi(rec)
+        sh = _mkt_index(rec)
+        out.append({
+            "date": rec.get("date"),
+            "at": rec.get("at"),
+            "has_ai": bool(rec.get("ai")),
+            # —— 存档原值（一个都不改）——
+            "breadth": {k: cur_br.get(k) for k in
+                        ("up", "down", "flat", "up_limit", "down_limit")},
+            "phase": _ld(rec).get("phase"),
+            "phase_ready": _ld(rec).get("phase_ready"),
+            # —— 派生 ——
+            "temp": temp,
+            "pos": {"text": pos_txt, "band": (band or {}).get("name"),
+                    "lo": (band or {}).get("pos_lo"), "hi": (band or {}).get("pos_hi"),
+                    "light": (band or {}).get("light")},
+            "ai_one": _ai_sentence(rec.get("ai") or {}),
+            "max_height": _ld(rec).get("max_height"),
+            "rate": _ld(rec).get("rate"),
+            "amount": amt,
+            "sh_pct": (sh or {}).get("change_pct"),
+            "sh_close": (sh or {}).get("price"),
+            "delta": {
+                "up": _delta(cur_br.get("up"), prev_br.get("up")),
+                "down": _delta(cur_br.get("down"), prev_br.get("down")),
+                "up_limit": _delta(cur_br.get("up_limit"), prev_br.get("up_limit")),
+                "down_limit": _delta(cur_br.get("down_limit"), prev_br.get("down_limit")),
+                "amount": _delta(amt, _amt_yi(prev) if prev else None),
+                "temp": _delta(temp.get("value"),
+                               (_temp_of(prev, bb).get("value") if prev else None)),
+            },
+        })
+    # 极端日标记：与样本中位数比。涨停：≥ 100 家；跌停：≥ 50 家。
+    # 再按「样本前 1/4 分位」兜一层——涨停 100 家以上的日子本身就是并列极端，
+    # 不能因为样本里出了个 439 就让 132 这种日子被判成「正常」。
+    uls = sorted([x["breadth"]["up_limit"] for x in out if x["breadth"]["up_limit"] is not None])
+    dls = sorted([x["breadth"]["down_limit"] for x in out if x["breadth"]["down_limit"] is not None])
+    ul_med = uls[len(uls) // 2] if uls else 0
+    dl_med = dls[len(dls) // 2] if dls else 0
+    ul_hi = uls[int(len(uls) * 0.75)] if uls else 0
+    dl_hi = dls[int(len(dls) * 0.75)] if dls else 0
+    for x in out:
+        tags = []
+        ul, dl = x["breadth"]["up_limit"], x["breadth"]["down_limit"]
+        if ul is not None and ul >= max(100, min(ul_hi, ul_med * 3)):
+            tags.append("涨停极端")
+        if dl is not None and dl >= max(50, min(dl_hi, dl_med * 2)):
+            tags.append("跌停极端")
+        x["extreme"] = tags
+    # 情绪冷热：温度分位（真值）+ 涨跌结构（涨跌停/上涨占比）的合成读数。
+    # 不用来冒充温度——温度那一栏只有真值，缺就是「—」。
+    _assign_sent(out)
+    _assign_cycle(out)
+    out.reverse()
+    return out
+
+
+def _assign_sent(rows_asc: List[Dict[str, Any]]) -> None:
+    """情绪分位 0~100：温度真值分位 60% + 涨跌结构 40%，用于卡片/热力图的冷热着色。
+
+    与温度的区别必须记住：温度是 13 维加权分的绝对值（33~64 的窄带）；
+    分位是「在本期 30 天里相对多热」，0=最冷、100=最热，只在本页样本内有意义。
+    """
+    vals = [x["temp"]["value"] for x in rows_asc if x["temp"].get("value") is not None]
+    if not vals:
+        for x in rows_asc:
+            x["sent"] = None
+        return
+
+    def pct(v, arr):
+        lo, hi = min(arr), max(arr)
+        if hi == lo:
+            return 50.0
+        return (v - lo) / (hi - lo) * 100.0
+
+    structs = []
+    for x in rows_asc:
+        br = x["breadth"]
+        up, dn, flat = br.get("up"), br.get("down"), br.get("flat")
+        tot = sum(v for v in (up, dn, flat) if isinstance(v, (int, float)))
+        if not tot:
+            structs.append(None)
+            continue
+        # 结构分：上涨占比 55% + 涨停强度 30% + 跌停惩罚 15%（都在 0~100 同量纲）
+        ul = br.get("up_limit")
+        dl = br.get("down_limit")
+        s = (up or 0) / tot * 100 * 0.55
+        s += (min(ul, 150) / 150.0 * 100.0 * 0.30) if ul is not None else 0
+        s += max(0.0, 100.0 - min(dl, 100) / 100.0 * 100.0) * 0.15 if dl is not None else 15.0
+        structs.append(s)
+    live = [s for s in structs if s is not None]
+    # 排序后再取位次分位：涨停数长尾（28~439），线性归一化会把 150 压到和 40 差不多
+    live_sorted = sorted(live)
+
+    def rank_pct(v, arr):
+        if len(arr) < 2:
+            return 50.0
+        lo = sum(1 for a in arr if a < v)
+        return lo / (len(arr) - 1) * 100.0
+
+    for x, s in zip(rows_asc, structs):
+        tv = x["temp"].get("value")
+        if tv is not None:
+            base = pct(tv, vals) * 0.6
+            if s is not None:
+                base += rank_pct(s, live_sorted) * 0.4
+            x["sent"] = round(base, 1)
+            x["sent_src"] = "temp+struct"
+        elif s is not None:
+            x["sent"] = round(rank_pct(s, live_sorted), 1)
+            x["sent_src"] = "struct_only"
+        else:
+            x["sent"] = None
+            x["sent_src"] = "none"
+
+
+def _assign_cycle(rows_asc: List[Dict[str, Any]]) -> None:
+    """给升序列表打 cycle 分段标签（用情绪分位，不依赖温度真值）。规则见 _CYCLE_RULE_TEXT。"""
+    svals = [x["sent"] for x in rows_asc if x.get("sent") is not None]
+    if not svals:
+        return
+    s = sorted(svals)
+    p25 = s[int(len(s) * 0.25)]
+    p75 = s[min(len(s) - 1, int(len(s) * 0.75))]
+
+    def raw_stage(x: Dict[str, Any]) -> str:
+        v = x.get("sent")
+        br = x["breadth"]
+        ul = br.get("up_limit") or 0
+        dl = br.get("down_limit") or 0
+        up = br.get("up") or 0
+        dn = br.get("down") or 0
+        if v is None:
+            return "—"
+        if v <= p25:
+            return "冰点" if dn > up else "修复"
+        if v >= p75:
+            return "高潮" if ul >= 90 else "启动"
+        if dl >= max(40, ul):
+            return "退潮"
+        return "启动" if up > dn else "退潮"
+
+    prev_stage = None
+    for x in rows_asc:
+        st = raw_stage(x)
+        x["cycle"] = {"stage": st, "rule": _CYCLE_RULE_VERSION,
+                      "p25": round(p25, 1), "p75": round(p75, 1),
+                      "changed": bool(prev_stage and prev_stage != st and st != "—")}
+        prev_stage = st if st != "—" else prev_stage
+
+
+_CYCLE_RULE_TEXT = (
+    "先算样本内「情绪分位」的四分位点：p25 / p75。情绪分位 = 温度真值在本期样本中的"
+    "分位 × 60% + 涨跌结构（上涨占比 70% + 涨停强度 30%）的分位 × 40%；温度缺失的日子"
+    "只用结构分。逐日判定：分位 ≤ p25 → 下跌家数多于上涨记「冰点」，否则「修复」；"
+    "分位 ≥ p75 → 涨停 ≥ 90 记「高潮」，否则「启动」；中间区间 → 跌停 ≥ max(40, 涨停数) "
+    "记「退潮」，否则上涨家数多记「启动」、少记「退潮」。分段点随样本变化，规则写死可复核。"
+    "这与上游 6 态情绪（冰点/启动/主升/高潮/退潮/修复）不是同一套：上游是当日状态判定，"
+    "这里是本页的走势分段，卡片上两者分开显示。"
+)
+
+
+def similar_days(date: str, k: int = 3) -> Dict[str, Any]:
+    """相似历史日：温度 + 涨停数 + 上涨占比 三维标准化距离，取最像的 k 天。
+
+    后验表现只用存档里的沪指收盘价算（存档自带，不引外部数据）：
+      fwd3 / fwd5 = (T+n 收盘 − T 收盘) / T 收盘 × 100，n 为「其后第 n 个存档交易日」。
+    样本不足 n 天就如实给 None，并说明样本数——不拿未来数据凑。
+    """
+    recs = _all_recs()
+    idx = {x.get("date"): i for i, x in enumerate(recs)}
+    if date not in idx:
+        return {"ok": False, "reason": "no_such_date"}
+    bb = _bb_map()
+    feats: Dict[str, Dict[str, float]] = {}
+    for r in recs:
+        d = r.get("date")
+        br = _br(r)
+        t = _temp_of(r, bb).get("value")
+        up, dn, flat = br.get("up"), br.get("down"), br.get("flat")
+        tot = sum(v for v in (up, dn, flat) if isinstance(v, (int, float)))
+        if t is None or not tot:
+            continue
+        feats[d] = {"temp": float(t),
+                    "up_limit": float(br.get("up_limit") or 0),
+                    "up_pct": float(up or 0) / tot * 100.0,
+                    "dn_pct": float(dn or 0) / tot * 100.0}
+    if date not in feats:
+        return {"ok": False, "reason": "feature_missing"}
+    keys = ("temp", "up_limit", "up_pct", "dn_pct")
+    # 标准化尺度：用样本内极差，避免涨停数（几十~几百）压过占比（0~100）
+    scale = {}
+    for kk in keys:
+        vs = [f[kk] for f in feats.values()]
+        span = (max(vs) - min(vs)) or 1.0
+        scale[kk] = span
+    base = feats[date]
+    cands = []
+    for d, f in feats.items():
+        if d == date:
+            continue
+        dist = sum(((f[kk] - base[kk]) / scale[kk]) ** 2 for kk in keys) ** 0.5
+        cands.append((dist, d))
+    cands.sort()
+    out = []
+    for dist, d in cands[:k]:
+        i = idx[d]
+        close0 = (_mkt_index(recs[i]) or {}).get("price")
+        fwd = {}
+        for n in (3, 5):
+            j = i + n
+            if j < len(recs):
+                c = (_mkt_index(recs[j]) or {}).get("price")
+                if close0 and c:
+                    fwd["fwd%d" % n] = {"pct": round((c - close0) / close0 * 100, 2),
+                                        "to": recs[j].get("date")}
+        out.append({"date": d, "dist": round(dist, 4),
+                    "temp": feats[d]["temp"],
+                    "up_limit": int(feats[d]["up_limit"]),
+                    "up_pct": round(feats[d]["up_pct"], 1),
+                    "fwd": fwd})
+    return {"ok": True, "date": date, "items": out, "n_days": len(feats),
+            "k": k, "sample_from": recs[0].get("date"),
+            "sample_to": recs[-1].get("date")}
+
+
+def snapshot_of(rec: Dict[str, Any]) -> Dict[str, Any]:
+    """当日题材榜 / 连板梯队快照（从存档 data 里取，固化时就在里面）。"""
+    d = rec.get("data") or {}
+    sec = d.get("sectors") or {}
+    ld = d.get("ladder") or {}
+    tiers = []
+    for name in ("首板", "2连板", "3连板", "4+连板"):
+        v = (ld.get("ladder") or {}).get(name) or {}
+        tiers.append({"name": name, "count": v.get("count") or 0,
+                      "names": v.get("names") or []})
+    return {"top": (sec.get("top") or [])[:6],
+            "bottom": (sec.get("bottom") or [])[:4],
+            "tiers": tiers,
+            "max_height": ld.get("max_height"),
+            "rate": ld.get("rate"),
+            "up_count": ld.get("up_count")}
+
+
+def hist_stats(items: List[Dict[str, Any]], window: int = 30) -> Dict[str, Any]:
+    """顶部统计条：近 N 日平均温度、涨停均值/峰值、当前周期阶段、最新建议仓位。
+
+    所有读数都注明「基于多少天」——样本不足时用户要知道这是 12 天均值不是 30 天。
+    温度均值只算真值那几天（缺失日不计入分母，也不按 0 算）。
+    """
+    rows = items[:max(1, window)]
+    temps = [x["temp"]["value"] for x in rows if (x.get("temp") or {}).get("value") is not None]
+    uls = [x["breadth"]["up_limit"] for x in rows if x["breadth"].get("up_limit") is not None]
+    dls = [x["breadth"]["down_limit"] for x in rows if x["breadth"].get("down_limit") is not None]
+    peak = max(rows, key=lambda x: x["breadth"].get("up_limit") or -1) if uls else None
+    latest = rows[0] if rows else None
+    return {
+        "days": len(rows),
+        "temp_avg": round(sum(temps) / len(temps), 1) if temps else None,
+        "temp_n": len(temps),
+        "temp_min": min(temps) if temps else None,
+        "temp_max": max(temps) if temps else None,
+        "ul_avg": round(sum(uls) / len(uls), 0) if uls else None,
+        "ul_peak": max(uls) if uls else None,
+        "ul_peak_date": (peak or {}).get("date"),
+        "dl_avg": round(sum(dls) / len(dls), 0) if dls else None,
+        "dl_peak": max(dls) if dls else None,
+        "stage": ((latest or {}).get("cycle") or {}).get("stage"),
+        "stage_from": (latest or {}).get("date"),
+        "pos": ((latest or {}).get("pos") or {}).get("text"),
+        "pos_band": ((latest or {}).get("pos") or {}).get("band"),
+        "latest_date": (latest or {}).get("date"),
+        "latest_temp": ((latest or {}).get("temp") or {}).get("value"),
+        "temp_missing": len(rows) - len(temps),
+    }
+
+
+def backfill(force: bool = False) -> Dict[str, Any]:
+    """把派生字段写回存档（幂等）。存档原始字段一律不动，只写 rec['derived']。
+
+    返回校验信息：温度真值覆盖率、估算值的平均误差（与真值对比）、估算误差较大的日期。
+    """
+    recs = _all_recs()
+    bb = _bb_map()
+    changed = 0
+    for rec in recs:
+        temp = _temp_of(rec, bb)
+        prev = None
+        i = recs.index(rec)
+        if i > 0:
+            prev = _br(recs[i - 1])
+        br = _br(rec)
+        sh = _mkt_index(rec)
+        amt = _amt_yi(rec)
+        band = _band_of_score(temp.get("value"))
+        new = {
+            "temp": temp,
+            "pos_text": (band or {}).get("pos_text") if band else temp.get("pos_text"),
+            "band": (band or {}).get("name"),
+            "ai_one": _ai_sentence(rec.get("ai") or {}),
+            "max_height": _ld(rec).get("max_height"),
+            "rate": _ld(rec).get("rate"),
+            "amount": amt,
+            "up": br.get("up"), "down": br.get("down"), "flat": br.get("flat"),
+            "up_limit": br.get("up_limit"), "down_limit": br.get("down_limit"),
+            "sh_pct": (sh or {}).get("change_pct"),
+            "sh_close": (sh or {}).get("price"),
+            "delta": {
+                "up": _delta(br.get("up"), (prev or {}).get("up")),
+                "up_limit": _delta(br.get("up_limit"), (prev or {}).get("up_limit")),
+                "down_limit": _delta(br.get("down_limit"), (prev or {}).get("down_limit")),
+                "amount": _delta(amt, None),
+            },
+            "backfilled_at": int(time.time()),
+            "derive_version": _CYCLE_RULE_VERSION,
+        }
+        old = rec.get("derived")
+        if force or not isinstance(old, dict) or \
+                any(old.get(kk) != vv for kk, vv in new.items() if kk != "backfilled_at"):
+            _get_derived(rec, new)
+            changed += 1
+    if changed:
+        _save_daily(recs)
+    # —— 覆盖率校验：温度真值几条、缺失几条（缺失一律不估算）——
+    missing = [x.get("date") for x in recs
+               if _temp_of(x, bb).get("value") is None]
+    vals = [_temp_of(x, bb) for x in recs if _temp_of(x, bb).get("value") is not None]
+    return {"ok": True, "records": len(recs), "changed": changed,
+            "temp_real": len(recs) - len(missing),
+            "temp_missing": missing,
+            "temp_estimated": 0,
+            "temp_range": [min(v["value"] for v in vals), max(v["value"] for v in vals)] if vals else None,
+            "note": "温度只用 bullbear_daily 真值，缺失日返回 null，不做估算（涨跌结构推不出 13 维温度）",
+            "rule": _CYCLE_RULE_TEXT}

@@ -3374,12 +3374,16 @@ def api_review_analyze():
 
 
 @app.get("/api/review/history")
-def api_review_history(n: int = Query(10, ge=1, le=60), date: str = Query(None)):
-    """历史复盘存档：给 date 回某天完整记录（数据+AI），否则回最近 n 天摘要（倒序）。
+def api_review_history(n: int = Query(10, ge=1, le=120), date: str = Query(None)):
+    """历史复盘存档：给 date 回某天完整记录（数据+AI+派生+快照+相似日），
+    否则回最近 n 天摘要（倒序，含派生字段与聚合统计）。
 
     2026-12-12：每条附 recomputed（按本地日线重算的涨跌家数）。存档数字保持
     原样不动——AI 正文与那组数字配套，改了反而对不上；重算值只作对照并标注
     供应商收盘后修订。
+    2026-12-13：重做复盘历史页。列表额外带 derived（温度/仓位/摘要/连板高度/
+    涨跌家数/成交额/delta/情绪分段）、extreme（极端日标记）与 stats（顶部统计条）；
+    详情额外带 snapshot（题材榜/梯队）与 similar（相似历史日）。
     """
     import review
     if date:
@@ -3391,16 +3395,41 @@ def api_review_history(n: int = Query(10, ge=1, le=60), date: str = Query(None))
         except Exception as e:
             print(f"[review] 重算 {date} 失败：{e}")
             rc = {}
+        # 派生值按整段样本算（分位/分段需要前后邻居），再挑出这一天
+        one = next((x for x in review.derive_all(120) if x.get("date") == date), None)
+        try:
+            sim = review.similar_days(date, 3)
+        except Exception as e:
+            print(f"[review] 相似日 {date} 失败：{e}")
+            sim = {"ok": False, "reason": str(e)}
         return {"ok": True, "date": rec.get("date"), "at": rec.get("at"),
-                "data": rec.get("data"), "ai": rec.get("ai"), "recomputed": rc}
-    items = review.daily_history(n)
+                "data": rec.get("data"), "ai": rec.get("ai"), "recomputed": rc,
+                "derived": one, "snapshot": review.snapshot_of(rec),
+                "similar": sim,
+                "cycle_rule": review._CYCLE_RULE_TEXT}
+    # 列表：30 天给卡片用；n 更大时（90）只做趋势/筛选的样本
+    items = review.derive_all(n)
+    # 筛选用：90 天样本里最早一天（供「近 90 日」切换时前端知道边界）
     try:
         rc = review.recompute_breadth([x.get("date") for x in items])
         for x in items:
             x["recomputed"] = rc.get(x.get("date")) or {}
     except Exception as e:
         print(f"[review] 历史重算失败（列表照常返回）：{e}")
-    return {"items": items}
+        for x in items:
+            x["recomputed"] = {}
+    return {"items": items, "stats": review.hist_stats(items, n),
+            "cycle_rule": review._CYCLE_RULE_TEXT}
+
+
+@app.post("/api/review/backfill")
+def api_review_backfill(force: bool = Query(False)):
+    """把派生字段写回全部存档（幂等）。只写 rec['derived']，存档原字段不动。
+
+    用途：每日固化新增字段后回填历史 30 条；改派生规则后重算。
+    """
+    import review
+    return review.backfill(force=force)
 
 
 @app.get("/api/margin")

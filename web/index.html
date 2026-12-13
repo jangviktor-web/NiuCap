@@ -1828,6 +1828,7 @@ a:hover{text-decoration:underline;text-underline-offset:3px}
 .side-top{height:var(--nav-h);flex:none;display:flex;align-items:center;gap:8px;
   padding:0 10px 0 16px;border-bottom:1px solid var(--line)}
 body.side-mini .side-top{justify-content:center;padding:0}
+body.side-mini .side-top .lgfull{display:none}
 .side-top .logo{font-size:16px;gap:8px;flex:1;min-width:0}
 .side-top .logo small{display:block;font-size:10.5px;line-height:1.2;letter-spacing:.2px}
 body.side-mini .side-top .logo{display:none}
@@ -2101,6 +2102,150 @@ body.side-mini .side-btn .s-lb{display:none}
   background:rgba(250,251,255,.92)}
 :root[data-theme="glass"].glass-lite .sheet-panel,
 :root[data-theme="glass"].glass-lite .cmdp-box{backdrop-filter:none;-webkit-backdrop-filter:none;background:rgba(250,251,255,.97)}
+
+/* ======================================================================
+   2026-12-13 复盘历史页重做（rvh-*）
+   只在本页容器内生效，不覆盖全局卡片/表格样式。
+   温度色阶统一用 --rvh-* 五档，三主题各给一套，避免暗色下彩块发灰。
+   ====================================================================== */
+#tab-rvhist .card-b{padding:0}
+.rvh-wrap{padding:16px 18px 24px}
+/* 五档冷热色：cold(冰点) → hot(高潮)。用 data 属性挂到元素上，方便 JS 只切类名 */
+:root{--rvh-c0:#3b82f6;--rvh-c1:#22b8cf;--rvh-c2:#94a3b8;--rvh-c3:#f59e0b;--rvh-c4:#ef4444;--rvh-c5:#7f1d1d}
+:root[data-theme="light"]{--rvh-c0:#2563eb;--rvh-c1:#0891b2;--rvh-c2:#9aa0b4;--rvh-c3:#d97706;--rvh-c4:#dc2626;--rvh-c5:#7f1d1d}
+:root[data-theme="glass"]{--rvh-c0:#2f6fe4;--rvh-c1:#0f8fa8;--rvh-c2:#7c8698;--rvh-c3:#c47a06;--rvh-c4:#d02a1f;--rvh-c5:#6f1a1a}
+
+/* ---------------- 顶部统计条 ---------------- */
+.rvh-kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-bottom:14px}
+.rvh-kpi{background:var(--card);border:1px solid var(--line);border-radius:16px;min-width:0;word-break:break-word;
+  padding:14px 16px;box-shadow:var(--sh-card);position:relative;overflow:hidden}
+.rvh-kpi::after{content:'';position:absolute;left:0;top:0;bottom:0;width:3px;background:var(--grad);opacity:.85}
+.rvh-kpi .k{font-size:12px;color:var(--tx3);display:flex;align-items:center;gap:5px}
+.rvh-kpi .v{font-size:24px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:700;letter-spacing:-.4px;margin-top:6px;
+  font-variant-numeric:tabular-nums;color:var(--tx);line-height:1.1}
+.rvh-kpi .v small{font-size:13px;font-weight:600;color:var(--tx2);margin-left:2px}
+.rvh-kpi .s{font-size:11.5px;color:var(--tx3);margin-top:5px;font-variant-numeric:tabular-nums}
+.rvh-kpi .v.up{color:var(--up)} .rvh-kpi .v.dn{color:var(--down)}
+.rvh-kpi .v.grad{background:var(--grad);-webkit-background-clip:text;background-clip:text;color:transparent}
+
+/* ---------------- 通用小节标题 ---------------- */
+.rvh-h{display:flex;align-items:center;gap:8px;margin:18px 0 10px;font-size:13.5px;
+  font-weight:650;color:var(--tx)}
+.rvh-h:first-child{margin-top:0}
+.rvh-h .sub{font-size:11.5px;font-weight:400;color:var(--tx3);min-width:0}
+.rvh-h{flex-wrap:wrap;row-gap:2px}
+.rvh-h .rt{margin-left:auto;font-size:11.5px;font-weight:400;color:var(--tx3)}
+.rvh-h .rt a{color:var(--accent)}
+
+/* ---------------- 情绪日历热力图 ---------------- */
+.rvh-cal{background:var(--card);border:1px solid var(--line);border-radius:16px;
+  padding:12px;box-shadow:var(--sh-card)}
+.rvh-cal-grid{display:grid;grid-template-columns:repeat(10,1fr);gap:6px}
+.rvh-cell{position:relative;aspect-ratio:1/1;border-radius:9px;cursor:pointer;
+  display:flex;flex-direction:column;justify-content:space-between;padding:5px 6px;
+  border:1px solid transparent;transition:transform .12s,box-shadow .12s;
+  color:#fff;font-variant-numeric:tabular-nums;overflow:hidden}
+.rvh-cell:hover{transform:translateY(-1px);box-shadow:0 4px 14px rgba(16,24,40,.18)}
+.rvh-cell .d{font-size:10.5px;opacity:.86;line-height:1}
+.rvh-cell .n{font-size:15px;font-weight:700;line-height:1;
+  text-shadow:0 1px 2px rgba(0,0,0,.18)}
+.rvh-cell .n em{font-size:9.5px;font-style:normal;font-weight:500;opacity:.8;margin-left:1px}
+.rvh-cell[data-ext="1"]::after{content:'';position:absolute;right:4px;top:4px;width:5px;height:5px;
+  border-radius:50%;background:#fff;box-shadow:0 0 0 2px rgba(0,0,0,.12)}
+.rvh-cell.on{outline:2px solid var(--accent);outline-offset:1px}
+.rvh-cell.nc{background:repeating-linear-gradient(45deg,var(--bg2),var(--bg2) 5px,
+  rgba(148,163,184,.16) 5px,rgba(148,163,184,.16) 10px);color:var(--tx2);
+  border-color:var(--line);border-style:dashed}
+.rvh-cal-legend{display:flex;align-items:center;gap:6px;margin-top:10px;flex-wrap:wrap;
+  font-size:11px;color:var(--tx3)}
+.rvh-sw{width:16px;height:10px;border-radius:3px;display:inline-block}
+.rvh-cal-note{font-size:11px;color:var(--tx3);margin-top:6px;line-height:1.6}
+
+/* 热力图 / 卡片的五档色（背景，白字） */
+.c0{background:var(--rvh-c0)} .c1{background:var(--rvh-c1)} .c2{background:var(--rvh-c2)}
+.c3{background:var(--rvh-c3)} .c4{background:var(--rvh-c4)}
+
+/* ---------------- 筛选栏 ---------------- */
+.rvh-filter{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:14px}
+.rvh-filter .seg{display:inline-flex;background:var(--bg2);border:1px solid var(--line);
+  border-radius:10px;padding:2px}
+.rvh-filter .seg button{border:0;background:transparent;color:var(--tx2);font-size:12.5px;
+  padding:5px 12px;border-radius:8px;cursor:pointer;font-weight:500}
+.rvh-filter .seg button.on{background:var(--card);color:var(--accent);font-weight:650;
+  box-shadow:0 1px 3px rgba(16,24,40,.1)}
+.rvh-filter select,.rvh-filter input{background:var(--card);border:1px solid var(--line);
+  border-radius:10px;padding:6px 10px;font-size:12.5px;color:var(--tx);min-height:32px}
+.rvh-filter input{flex:1;min-width:180px}
+.rvh-chk{display:inline-flex;align-items:center;gap:5px;font-size:12.5px;color:var(--tx2);
+  cursor:pointer;white-space:nowrap}
+.rvh-chk input{min-height:0;flex:none}
+
+/* ---------------- 卡片列表 ---------------- */
+.rvh-cards{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.rvh-card{background:var(--card);border:1px solid var(--line);border-radius:16px;
+  padding:14px 16px;box-shadow:var(--sh-card);cursor:pointer;min-width:0;
+  transition:transform .14s,box-shadow .14s,border-color .14s}
+.rvh-card:hover{transform:translateY(-2px);border-color:var(--accent-line);
+  box-shadow:0 6px 22px rgba(16,24,40,.10)}
+.rvh-card.on{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent)}
+.rvh-card .top{display:flex;align-items:center;gap:7px;flex-wrap:wrap}
+.rvh-card .dt{font-size:15px;font-weight:700;color:var(--tx);font-variant-numeric:tabular-nums}
+.rvh-card .dt i{font-style:normal;font-size:11px;font-weight:400;color:var(--tx3);margin-left:4px}
+.rvh-card .badge{font-size:13px;font-weight:700;color:#fff;border-radius:8px;
+  padding:2px 8px;font-variant-numeric:tabular-nums;letter-spacing:-.2px}
+.rvh-card .ext{font-size:10.5px;font-weight:600;color:#b45309;background:#fef3c7;
+  border-radius:6px;padding:1px 6px}
+.rvh-card .cyc{font-size:11px;color:var(--accent);background:var(--accent-bg);
+  border-radius:6px;padding:1px 7px;margin-left:auto;white-space:nowrap}
+.rvh-card .nums{display:flex;gap:14px;margin-top:10px;flex-wrap:wrap}
+.rvh-card .nums span{display:flex;flex-direction:column;line-height:1.2}
+.rvh-card .nums b{font-size:16px;font-weight:700;font-variant-numeric:tabular-nums;color:var(--tx)}
+.rvh-card .nums em{font-style:normal;font-size:10.5px;color:var(--tx3);margin-top:2px}
+.rvh-card .sum{margin-top:10px;font-size:12.5px;color:var(--tx2);line-height:1.55;
+  display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.rvh-card .foot{display:flex;align-items:center;gap:8px;margin-top:10px;
+  padding-top:9px;border-top:1px dashed var(--line2)}
+.rvh-card .mk{font-size:10.5px;color:#c2410c;background:rgba(194,65,12,.08);
+  border-radius:5px;padding:1px 6px;font-variant-numeric:tabular-nums}
+.rvh-card .mk.ok{color:var(--tx3);background:var(--bg2)}
+.rvh-card .go{margin-left:auto;font-size:11.5px;color:var(--accent);font-weight:600}
+
+@media(max-width:900px){
+  .rvh-filter{gap:6px}
+  .rvh-filter input{min-width:0;flex:1 1 100%;min-height:44px;font-size:14px}
+  .rvh-filter select{min-height:44px;font-size:13.5px}
+  .rvh-filter .seg{align-self:stretch}
+  .rvh-filter .seg button{min-height:44px;padding:0 14px;font-size:13px}
+  .rvh-chk{min-height:44px}
+  .rvh-filter select{flex:1 1 auto}
+  .rvh-cards{grid-template-columns:1fr;gap:10px}
+  .rvh-card{padding:12px 13px;border-radius:14px}
+  .rvh-card .nums{gap:16px}
+  .rvh-card .nums b{font-size:17px}
+}
+
+.rvh-empty{padding:36px 16px;text-align:center;color:var(--tx3);font-size:13px}
+.rvh-empty b{color:var(--tx2)}
+.rvh-note{font-size:11.5px;color:var(--tx3);line-height:1.65;margin-top:8px}
+.rvh-note code{background:var(--bg2);padding:1px 4px;border-radius:4px;font-size:11px}
+
+/* ---------------- 手机 ---------------- */
+@media(max-width:900px){
+  .rvh-wrap{padding:12px 12px 20px}
+  .rvh-kpis{grid-template-columns:repeat(2,1fr);gap:8px}
+  .rvh-kpi{padding:11px 12px;border-radius:14px}
+  .rvh-kpi .v{font-size:22px}
+  .rvh-kpi .s{font-size:11px}
+  .rvh-cal{padding:9px}
+  .rvh-cal-grid{grid-template-columns:repeat(6,1fr);gap:5px}
+  .rvh-cell{border-radius:8px;padding:4px 5px}
+  .rvh-cell .n{font-size:13px}
+  .rvh-cell .d{font-size:10px}
+  /* 手机标题行：说明文字独占一行，不跟主标题挤成两列 */
+  .rvh-h{display:block;font-size:13px;line-height:1.35}
+  .rvh-h .sub{display:block;margin-top:2px}
+  .rvh-h .rt{display:block;margin:3px 0 0;font-size:11px}
+}
 </style>
 </head>
 <body>
@@ -3413,10 +3558,11 @@ body.side-mini .side-btn .s-lb{display:none}
         <h2>📚 复盘历史</h2>
         <div class="meta" id="rvhMeta">每天收盘后自动固化一份 · 点任意一天回看</div>
       </div>
-      <div class="card-b" id="rvHistList">
-        <div class="load"><span class="spin"></span>读取存档…</div>
+      <div class="card-b np">
+        <div class="rvh-wrap" id="rvhBody">
+          <div class="load"><span class="spin"></span>读取存档…</div>
+        </div>
       </div>
-      <div id="rvHistDetail"></div>
     </div>
   </div>
 
@@ -6172,6 +6318,11 @@ function redrawChartsForTheme(){
     var ntTab = document.getElementById('tab-natteam');
     if(typeof ntState !== 'undefined' && ntState.data && ntState.data.ok &&
        ntTab && ntTab.classList.contains('on')) _ntDrawCharts(ntState.data);
+    // 4c) 复盘历史趋势图：轴线/柱色都是 init 时读的 CSS 变量，切主题必须整图重画
+    if(typeof rvhS !== 'undefined' && rvhS.all && rvhS.all.length &&
+       typeof rvhDrawChart === 'function' && document.getElementById('rvhChart')){
+      rvhDrawChart();
+    }
     // 5) 其余 echarts（因子页等）：只 resize 触发重算，数据本身不依赖主题
     Object.keys(state.charts).forEach(function(id){
       var c = state.charts[id];
@@ -9989,90 +10140,480 @@ function rvRecompHTML(br, rc, brief){
   return '<div class="rvrec">重算 ' + bits + ' · ' + tail + '</div>';
 }
 
-/* 历史复盘存档：每天收盘自动固化一份，这里列最近 N 天（点开看存档摘要） */
-function loadReviewHist(){
-  var w = $('rvHistList');
-  if(!w) return;
-  w.innerHTML = '<div class="load"><span class="spin"></span>读取存档…</div>';
-  api('/api/review/history?n=30').then(function(r){
-    var items = (r && r.items) || [];
-    if(!items.length){
-      w.innerHTML = '<div class="bbnote">还没有存档。每天收盘后 15:05 起自动固化一份，第二天就能在这里回看。</div>';
-      return;
-    }
-    var h = '<div class="bbnote" style="margin-bottom:8px">📌 存档是当天 15:05 固化的快照，' +
-      'AI 正文按那组数字生成，<b>保持原样不改</b>；每条下面一行的「重算」是按本地日线收盘价 × ' +
-      '交易所涨停价（主板10%/双创20%/北交所30%）重算的对照值，供应商已发布修订的交易日以修订值为准，' +
-      '差额即供应商收盘后修订。</div>' +
-      '<div class="bbgrp" style="grid-template-columns:1fr">';
-    items.forEach(function(x){
-      h += '<div class="bbdim rv2" style="cursor:pointer" onclick="_rvOpenHist(\'' + x.date + '\',this)">' +
-        '<span class="nm">' + esc(x.date) +
-        '</span><span class="st">涨停 ' + (x.up_limit != null ? x.up_limit : '—') +
-        ' 家 · 情绪「' + esc(PHASE_LABEL[x.phase] || x.phase || '—') + '」' +
-        (x.has_ai ? ' · 含AI解读' : '') + ' ▾</span>' +
-        rvRecompHTML(x.breadth || {up_limit: x.up_limit}, x.recomputed, true) +
-        '</div>';
-    });
-    w.innerHTML = h + '</div>';
-    var detail = $('rvHistDetail');
-    if(detail) detail.innerHTML = '';
-  }).catch(function(e){ w.innerHTML = '<div class="bbnote">存档读取失败：' + esc(errText(e)) + '</div>'; });
+/* ======================================================================
+   复盘历史页（rvh）——2026-12-13 重做
+   结构：统计条 → 热力图 → 趋势图 → 筛选 → 卡片列表 → 详情抽屉
+   数据：/api/review/history（列表带 derived/extreme/stats），详情走 ?date=
+   口径红线：存档数字（up/down/flat/up_limit/down_limit）原样显示；
+            重算值只在详情对照表里出现；温度缺就是「—」，不估算。
+   ====================================================================== */
+var rvhS = {
+  loaded: false, busy: false,
+  items: [], stats: null, rule: '',          // 服务端给的原始列表（30 天）
+  win: 30,                                    // 30 / 90
+  all: [],                                    // 当前窗口的样本（近 90 时由第二次请求补充）
+  q: '', sort: 'date', stage: 'all', extremeOnly: false,
+  cur: null,                                  // 当前详情日期
+  chart: null,
+  detailCache: {}
+};
+
+var RVH_STAGES = ['冰点', '启动', '高潮', '退潮', '修复'];
+
+/* 温度 → 五档色下标。
+   温度真值实际只落在 33~64 的窄带（13 维加权，涨停 439 那天也才 53.6），
+   固定阈值 35/45/55/62 会让大半格子挤在同一档、看不出冷热差异。
+   所以改用「当前窗口内真值的分位」分档：0-20% 最冷 … 80-100% 最热，
+   分位随时跟着窗口走（30 天 vs 90 天的档位会变），图例上标注具体温度边界。 */
+var rvhScale = { cuts: [35, 45, 55, 62] };   // 兜底阈值，样本不足时用
+
+function rvhBuildScale(items){
+  var vals = items.filter(function(x){ return x.temp && x.temp.value != null; })
+                  .map(function(x){ return x.temp.value; }).sort(function(a, b){ return a - b; });
+  if(vals.length < 8){ rvhScale.cuts = [35, 45, 55, 62]; rvhScale.src = 'fixed'; return; }
+  var q = function(p){
+    var i = Math.min(vals.length - 1, Math.max(0, Math.round((vals.length - 1) * p)));
+    return Math.round(vals[i] * 10) / 10;
+  };
+  rvhScale.cuts = [q(0.2), q(0.4), q(0.6), q(0.8)];
+  rvhScale.src = 'quantile';
+  rvhScale.min = vals[0]; rvhScale.max = vals[vals.length - 1];
 }
 
-/* 展开某天历史存档的完整报告（数据摘要 + 当天的 AI 解读）；再点一次收起 */
-function _rvOpenHist(date, row){
-  var box = $('rvHistDetail');
-  if(!box) return;
-  if(box.dataset.open === date){ box.innerHTML = ''; box.dataset.open = ''; return; }
-  box.dataset.open = date;
-  box.innerHTML = '<div class="load"><span class="spin"></span>读取 ' + esc(date) + ' 存档…</div>';
-  api('/api/review/history?date=' + encodeURIComponent(date)).then(function(r){
-    if(!r || !r.ok){ box.innerHTML = '<div class="bbnote">存档读取失败</div>'; return; }
-    var d = r.data || {}, ai = r.ai || {}, h = '';
-    h += '<div class="bbh2" style="margin-top:18px">' + esc(r.date) + ' 存档详情<span class="sub">收盘后自动固化的当天快照</span></div>';
-    /* 当天数据摘要 */
-    var parts = [];
-    (d.indices || []).forEach(function(x){
-      if(x.name === '两市成交额') parts.push('成交 ' + (x.price/1).toFixed(0) + ' 亿');
-      else parts.push(x.name + ' <b style="color:' + _rvChgColor(x.change_pct) + '">' +
-        (x.change_pct > 0 ? '+' : '') + x.change_pct.toFixed(2) + '%</b>');
-    });
-    var br = d.breadth || {};
-    if(br.up != null) parts.push('涨跌 ' + br.up + ':' + br.down + '、涨停 ' + br.up_limit + '、跌停 ' + br.down_limit);    var ld = d.ladder || {};
-    if(ld.max_height != null) parts.push('最高 ' + ld.max_height + ' 板 · 情绪「' + esc(PHASE_LABEL[ld.phase] || ld.phase || '—') + '」');
-    h += '<div class="bbdim"><span class="nm">当天行情</span><span class="st">' + parts.join('，') + '</span></div>';
-    // 双口径：存档是当天 15:05 的固化快照（AI 正文按它生成，不改）；下面一行是按
-    // 本地日线重算的对照值，供应商收盘后修订差额在末尾标出
-    h += rvRecompHTML(br, r.recomputed);
-    (d.sectors && d.sectors.top || []).slice(0,4).forEach(function(x){
-      h += '<div class="bbdim"><span class="nm">' + esc(x.name) + '</span><span class="st">' +
-        '<b style="color:var(--up)">' + (x.chg > 0 ? '+' : '') + x.chg.toFixed(2) + '%</b>' +
-        (x.leader ? ' · 龙头 ' + esc(x.leader) : '') + '</span></div>';
-    });
-    /* 当天 AI 解读（与今日同款模板渲染） */
-    if(ai && ai.ok){
-      h += '<div class="bbh2">当天 AI 解读</div>';
-      if(ai.warnings && ai.warnings.length) h += rvWarnHTML(ai.warnings);
-      if(ai.stage) h += '<div class="bbdim"><span class="nm">情绪定位</span><span class="st"><b style="color:var(--acc)">' + esc(ai.stage) + '</b></span></div>';
-      if(ai.summary) h += '<div class="bbdim"><span class="nm">今日总评</span><span class="st">' + esc(ai.summary) + '</span></div>';
-      (ai.mainlines || []).forEach(function(x){
-        h += '<div class="bbdim"><span class="nm">' + esc(x.name) + '</span><span class="st">' + esc(x.note || '') + '</span></div>';
-      });
-      if(ai.advice){
-        [['position','仓位'],['rhythm','节奏'],['risk','风控']].forEach(function(p){
-          if(ai.advice[p[0]]) h += '<div class="bbdim"><span class="nm">' + p[1] + '</span><span class="st">' + esc(ai.advice[p[0]]) + '</span></div>';
-        });
-      }
-      (ai.variables || []).forEach(function(x){
-        h += '<div class="bbdim"><span class="nm">' + esc(x.name) + '</span><span class="st">' + esc(x.note || '') + '</span></div>';
-      });
-      if(!ai.stage && ai.takeaway) h += '<div class="bbdim"><span class="nm">市场定调</span><span class="st">' + esc(ai.takeaway) + '</span></div>';
-    } else {
-      h += '<div class="bbnote">当天没有 AI 解读（可能生成时 LLM 未启用）</div>';
+function rvhC(v){
+  if(v == null) return null;
+  var c = rvhScale.cuts;
+  if(v < c[0]) return 0;
+  if(v < c[1]) return 1;
+  if(v < c[2]) return 2;
+  if(v < c[3]) return 3;
+  return 4;
+}
+function rvhTone(v){ var c = rvhC(v); return c == null ? 'c2' : 'c' + c; }
+function rvhNum(v, dec){
+  if(v == null || v === '' || isNaN(v)) return '—';
+  return Number(v).toFixed(dec == null ? 0 : dec);
+}
+function rvhPct(v, dec){
+  if(v == null) return '<span style="color:var(--tx3)">—</span>';
+  var c = v > 0 ? 'var(--up)' : v < 0 ? 'var(--down)' : 'var(--tx3)';
+  return '<span style="color:' + c + '">' + (v > 0 ? '+' : '') + rvhNum(v, dec == null ? 2 : dec) + '</span>';
+}
+function rvhMd(date){ return date.slice(5).replace('-', '/'); }
+function rvhWk(date){
+  var w = ['日','一','二','三','四','五','六'][new Date(date + 'T00:00:00').getDay()];
+  return '周' + w;
+}
+
+/* ---------------- 入口 ---------------- */
+function loadReviewHist(){
+  var w = $('rvhBody');
+  if(!w || rvhS.busy) return;
+  rvhS.busy = true;
+  w.innerHTML = '<div class="load"><span class="spin"></span>读取存档…</div>';
+  // 一次拉 90 天：近 30 / 近 90 切换、相似日、趋势图都用同一份样本，避免来回请求
+  api('/api/review/history?n=90').then(function(r){
+    rvhS.busy = false;
+    rvhS.loaded = true;
+    rvhS.items = (r && r.items) || [];
+    rvhS.stats = (r && r.stats) || null;
+    rvhS.rule = (r && r.cycle_rule) || '';
+    if(!rvhS.items.length){
+      w.innerHTML = '<div class="rvh-empty">还没有存档。<br>每天收盘后 15:05 起自动固化一份，' +
+        '第二天就能在这里回看。<b>存量数据不会补造。</b></div>';
+      $('rvhMeta').textContent = '暂无存档';
+      return;
     }
-    box.innerHTML = h;
-  }).catch(function(e){ box.innerHTML = '<div class="bbnote">存档读取失败：' + esc(e.message) + '</div>'; });
+    applyWindow();
+    renderAll();
+  }).catch(function(e){
+    rvhS.busy = false;
+    w.innerHTML = '<div class="rvh-empty">存档读取失败：' + esc(errText(e)) + '</div>';
+  });
+}
+
+function applyWindow(){
+  rvhS.all = rvhS.items.slice(0, rvhS.win);
+  rvhBuildScale(rvhS.all);
+  // 顶部统计条按当前窗口重算（服务端 stats 是 30 天的基线，90 天要自己算）
+  if(rvhS.win === 30 && rvhS.stats){ rvhS.statsCur = rvhS.stats; return; }
+  var rows = rvhS.all;
+  var temps = rows.filter(function(x){ return x.temp && x.temp.value != null; })
+                  .map(function(x){ return x.temp.value; });
+  var uls = rows.map(function(x){ return x.breadth.up_limit; }).filter(function(v){ return v != null; });
+  var avg = function(a){ return a.length ? a.reduce(function(s,v){ return s + v; }, 0) / a.length : null; };
+  var peak = null;
+  rows.forEach(function(x){
+    if(x.breadth.up_limit != null && (!peak || x.breadth.up_limit > peak.breadth.up_limit)) peak = x;
+  });
+  var latest = rows[0] || {};
+  rvhS.statsCur = {
+    days: rows.length, temp_avg: avg(temps), temp_n: temps.length,
+    ul_avg: avg(uls), ul_peak: peak ? peak.breadth.up_limit : null,
+    ul_peak_date: peak ? peak.date : null,
+    stage: (latest.cycle || {}).stage, stage_from: latest.date,
+    pos: (latest.pos || {}).text, pos_band: (latest.pos || {}).band,
+    latest_date: latest.date, latest_temp: (latest.temp || {}).value,
+    temp_missing: rows.length - temps.length
+  };
+}
+
+/* ---------------- 渲染总装 ---------------- */
+function renderAll(){
+  var w = $('rvhBody');
+  if(!w) return;
+  // 整块重建 DOM 前必须销毁旧图表实例：否则 echarts 还挂在已被移除的节点上，
+  // 新容器是空 div，切主题/点格子后图就「凭空消失」。
+  if(rvhS.chart){
+    try{ rvhS.chart.dispose(); }catch(e){}
+    rvhS.chart = null;
+  }
+  var h = '';
+  h += rvhKpisHTML();
+  h += rvhCalHTML();
+  h += rvhChartHTML();
+  h += rvhFilterHTML();
+  h += '<div id="rvhList">' + rvhListHTML() + '</div>';
+  h += rvhRuleHTML();
+  w.innerHTML = h;
+  bindRvhEvents();
+  setTimeout(function(){ rvhDrawChart(); }, 30);
+  var meta = $('rvhMeta');
+  if(meta){
+    var st = rvhS.statsCur || {};
+    meta.innerHTML = '近 ' + rvhS.all.length + ' 个交易日 · 最新 ' + esc(st.latest_date || '—') +
+      ' · <a href="javascript:;" onclick="switchTab(\'review\')" style="color:var(--accent);text-decoration:none">今日复盘 →</a>';
+  }
+}
+
+/* ---------------- ① 顶部统计条 ---------------- */
+function rvhKpisHTML(){
+  var s = rvhS.statsCur || {};
+  var tempCls = 'grad';
+  var stageCls = 'grad';
+  var h = '<div class="rvh-kpis">';
+  h += '<div class="rvh-kpi"><div class="k">平均温度 <span title="只统计有温度真值的天数；缺失日不计入分母">ⓘ</span></div>' +
+    '<div class="v ' + tempCls + '">' + rvhNum(s.temp_avg, 1) + '<small>/100</small></div>' +
+    '<div class="s">近 ' + esc(s.days) + ' 日均值 · 有效 ' + esc(s.temp_n) + ' 天' +
+    (s.temp_missing ? '（' + s.temp_missing + ' 天缺温度）' : '') + '</div></div>';
+  h += '<div class="rvh-kpi"><div class="k">涨停均值 / 峰值</div>' +
+    '<div class="v">' + rvhNum(s.ul_avg) + '<small>家</small></div>' +
+    '<div class="s">峰值 <b style="color:var(--up)">' + rvhNum(s.ul_peak) + '</b>' +
+    (s.ul_peak_date ? ' · ' + rvhMd(s.ul_peak_date) : '') + '</div></div>';
+  h += '<div class="rvh-kpi"><div class="k">当前情绪阶段</div>' +
+    '<div class="v ' + stageCls + '" style="font-size:22px">' + esc(s.stage || '—') + '</div>' +
+    '<div class="s">近 ' + esc(s.days) + ' 日窗口分段 · 截至 ' + rvhMd(s.stage_from || '') + '</div></div>';
+  h += '<div class="rvh-kpi"><div class="k">最新建议仓位</div>' +
+    '<div class="v">' + esc(s.pos || '—') + '</div>' +
+    '<div class="s">' + esc(s.pos_band || '') + ' · 来自牛熊速查六档</div></div>';
+  return h + '</div>';
+}
+
+/* ---------------- ② 情绪日历热力图 ---------------- */
+function rvhCalHTML(){
+  var rows = rvhS.all.slice().reverse();      // 左→右按时间正序
+  var h = '<div class="rvh-h">📅 情绪日历 <span class="sub">近 ' + rows.length +
+    ' 个交易日 · 格内数字=涨停家数 · 底色=温度档</span>' +
+    '<span class="rt">点击某天打开详情</span></div>' +
+    '<div class="rvh-cal"><div class="rvh-cal-grid">';
+  rows.forEach(function(x){
+    var t = x.temp ? x.temp.value : null;
+    var cls = 'rvh-cell ' + (t == null ? 'nc' : rvhTone(t));
+    var ext = (x.extreme && x.extreme.length) ? '1' : '0';
+    h += '<div class="' + cls + '" data-date="' + x.date + '" data-ext="' + ext + '"' +
+      ' title="' + esc(x.date + ' · 温度 ' + (t == null ? '缺失' : t) +
+        ' · 涨停 ' + rvhNum(x.breadth.up_limit) + ' · 跌停 ' + rvhNum(x.breadth.down_limit) +
+        (x.extreme.length ? ' · ' + x.extreme.join('/') : '')) + '"' +
+      ' style="' + (rvhS.cur === x.date ? 'outline:2px solid var(--accent);outline-offset:1px' : '') + '">' +
+      '<span class="d">' + rvhMd(x.date) + '</span>' +
+      '<span class="n">' + (x.breadth.up_limit != null ? x.breadth.up_limit : '—') + '<em>涨</em></span>' +
+      '</div>';
+  });
+  h += '</div>';
+  var cu = rvhScale.cuts;
+  var lab = rvhScale.src === 'quantile'
+    ? ['&lt;' + cu[0], cu[0] + '–' + cu[1], cu[1] + '–' + cu[2], cu[2] + '–' + cu[3], '≥' + cu[3]]
+    : ['&lt;35', '35–45', '45–55', '55–62', '≥62'];
+  h += '<div class="rvh-cal-legend"><span>温度' + (rvhScale.src === 'quantile' ? '（按本期分位分档）' : '') + '</span>' +
+    '<span class="rvh-sw c0"></span><span>' + lab[0] + '</span>' +
+    '<span class="rvh-sw c1"></span><span>' + lab[1] + '</span>' +
+    '<span class="rvh-sw c2"></span><span>' + lab[2] + '</span>' +
+    '<span class="rvh-sw c3"></span><span>' + lab[3] + '</span>' +
+    '<span class="rvh-sw c4"></span><span>' + lab[4] + '</span>' +
+    '<span class="rvh-sw" style="background:var(--bg2);border:1px solid var(--line)"></span><span>温度缺失</span>' +
+    '<span style="margin-left:auto">● 右上角白点 = 极端日</span></div>';
+  h += '<div class="rvh-cal-note">底色按温度档着色，不按涨跌着色（避免与「红涨绿跌」语义打架）；' +
+    '温度取自每日 16:45 落库的牛熊 13 维快照，缺失日显示灰格，不估算。</div>';
+  return h + '</div>';
+}
+
+/* ---------------- ③ 趋势图 ---------------- */
+function rvhChartHTML(){
+  return '<div class="rvh-h">📈 温度 × 涨跌停趋势 <span class="sub">温度折线（左轴 0–100）· 涨停/跌停柱（右轴·家）</span></div>' +
+    '<div class="rvh-cal" style="padding:8px 6px 2px"><div id="rvhChart" style="height:260px;width:100%"></div></div>';
+}
+
+function rvhDrawChart(){
+  var el = $('rvhChart');
+  if(!el || !window.echarts) return;
+  if(!rvhS.chart || rvhS.chart.isDisposed && rvhS.chart.isDisposed()) rvhS.chart = echarts.init(el);
+  var rows = rvhS.all.slice().reverse();
+  var dates = rows.map(function(x){ return rvhMd(x.date); });
+  var temps = rows.map(function(x){ return x.temp && x.temp.value != null ? x.temp.value : null; });
+  var ul = rows.map(function(x){ return x.breadth.up_limit; });
+  var dl = rows.map(function(x){ return x.breadth.down_limit; });
+  var css = getComputedStyle(document.documentElement);
+  var cTx = css.getPropertyValue('--tx2').trim() || '#666';
+  var cTx3 = css.getPropertyValue('--tx3').trim() || '#999';
+  var cLine = css.getPropertyValue('--line').trim() || '#eee';
+  var cUp = css.getPropertyValue('--up').trim() || '#f43f4e';
+  var cDn = css.getPropertyValue('--down').trim() || '#047857';
+  var cAcc = css.getPropertyValue('--accent').trim() || '#6366f1';
+  var peaks = [];
+  rows.forEach(function(x, i){
+    if(x.extreme && x.extreme.indexOf('涨停极端') >= 0){
+      peaks.push({ xAxis: i, yAxis: x.breadth.up_limit, value: x.breadth.up_limit, date: x.date });
+    }
+  });
+  var series = [
+    { name: '温度', type: 'line', yAxisIndex: 0, data: temps, smooth: true, connectNulls: true,
+      symbol: 'circle', symbolSize: 4, lineStyle: { width: 2, color: cAcc },
+      itemStyle: { color: cAcc },
+      areaStyle: { color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
+        { offset: 0, color: 'rgba(99,102,241,.22)' }, { offset: 1, color: 'rgba(99,102,241,0)' }]) } },
+    { name: '涨停', type: 'bar', yAxisIndex: 1, data: ul, barMaxWidth: 10, barGap: '10%',
+      itemStyle: { color: cUp, opacity: .55, borderRadius: [3, 3, 0, 0] },
+      markPoint: {
+        symbol: 'pin', symbolSize: 46,
+        itemStyle: { color: cUp },
+        label: { color: '#fff', fontSize: 10, formatter: function(p){ return p.value; } },
+        data: peaks.map(function(p){ return { xAxis: p.xAxis, yAxis: p.yAxis, value: p.value }; })
+      } },
+    { name: '跌停', type: 'bar', yAxisIndex: 1, data: dl, barMaxWidth: 10,
+      itemStyle: { color: cDn, opacity: .5, borderRadius: [3, 3, 0, 0] } }
+  ];
+  rvhS.chart.setOption({
+    animationDuration: 400,
+    grid: { left: 38, right: 40, top: 34, bottom: 26 },
+    tooltip: {
+      trigger: 'axis',
+      backgroundColor: 'rgba(20,24,32,.92)', borderWidth: 0,
+      textStyle: { color: '#fff', fontSize: 12 },
+      formatter: function(ps){
+        var i = ps[0].dataIndex, x = rows[i];
+        var t = x.temp && x.temp.value != null ? x.temp.value + '（' + (x.temp.band || '') + '）' : '缺失';
+        return '<b>' + x.date + ' ' + rvhWk(x.date) + '</b><br>温度 ' + t +
+          '<br>涨停 ' + rvhNum(x.breadth.up_limit) + ' · 跌停 ' + rvhNum(x.breadth.down_limit) +
+          '<br>上涨 ' + rvhNum(x.breadth.up) + ' / 下跌 ' + rvhNum(x.breadth.down) +
+          (x.extreme.length ? '<br><span style="color:#ffd166">' + x.extreme.join(' · ') + '</span>' : '');
+      }
+    },
+    legend: { top: 0, right: 0, itemWidth: 10, itemHeight: 8, textStyle: { color: cTx3, fontSize: 11 },
+      data: ['温度', '涨停', '跌停'] },
+    xAxis: { type: 'category', data: dates,
+      axisLine: { lineStyle: { color: cLine } }, axisTick: { show: false },
+      axisLabel: { color: cTx3, fontSize: 10, interval: rows.length > 40 ? 5 : 2 } },
+    yAxis: [
+      { type: 'value', min: 0, max: 100, name: '温度', nameTextStyle: { color: cTx3, fontSize: 10 },
+        splitLine: { lineStyle: { color: cLine, type: 'dashed' } },
+        axisLabel: { color: cTx3, fontSize: 10 } },
+      { type: 'value', name: '家', nameTextStyle: { color: cTx3, fontSize: 10 },
+        splitLine: { show: false }, axisLabel: { color: cTx3, fontSize: 10 } }
+    ],
+    series: series
+  }, true);
+  window.addEventListener('resize', function(){ if(rvhS.chart) rvhS.chart.resize(); });
+}
+
+/* ---------------- ④ 筛选栏 ---------------- */
+function rvhFilterHTML(){
+  var h = '<div class="rvh-h">🔎 筛选 <span class="sub">改条件即时生效</span></div>';
+  h += '<div class="rvh-filter">';
+  h += '<div class="seg" data-k="win">' +
+    '<button class="' + (rvhS.win === 30 ? 'on' : '') + '" data-win="30">近 30 日</button>' +
+    '<button class="' + (rvhS.win === 90 ? 'on' : '') + '" data-win="90">近 90 日</button></div>';
+  h += '<select id="rvhStage"><option value="all">全部情绪阶段</option>' +
+    RVH_STAGES.map(function(s){ return '<option value="' + s + '"' + (rvhS.stage === s ? ' selected' : '') + '>' + s + '</option>'; }).join('') +
+    '</select>';
+  h += '<label class="rvh-chk"><input type="checkbox" id="rvhExt"' + (rvhS.extremeOnly ? ' checked' : '') + '> 只看极端日</label>';
+  h += '<input id="rvhQ" placeholder="搜索 AI 解读 / 题材 / 日期" value="' + esc(rvhS.q) + '">';
+  h += '<select id="rvhSort">' +
+    [['date', '日期（新→旧）'], ['date_asc', '日期（旧→新）'], ['temp', '温度（高→低）'],
+     ['ul', '涨停数（多→少）'], ['sent', '情绪分位（高→低）']].map(function(o){
+      return '<option value="' + o[0] + '"' + (rvhS.sort === o[0] ? ' selected' : '') + '>' + o[1] + '</option>';
+    }).join('') + '</select>';
+  h += '<button class="btn" id="rvhReset">重置</button>';
+  h += '</div>';
+  return h;
+}
+
+function rvhFiltered(){
+  var q = (rvhS.q || '').trim().toLowerCase();
+  var rows = rvhS.all.filter(function(x){
+    if(rvhS.stage !== 'all' && (x.cycle || {}).stage !== rvhS.stage) return false;
+    if(rvhS.extremeOnly && !(x.extreme && x.extreme.length)) return false;
+    if(q){
+      var hay = [x.date, x.ai_one || '', ((x.temp || {}).band || ''),
+                 (x.pos || {}).text || ''].join(' ').toLowerCase();
+      if(hay.indexOf(q) < 0) return false;
+    }
+    return true;
+  });
+  var key = rvhS.sort;
+  rows.sort(function(a, b){
+    if(key === 'date') return a.date < b.date ? 1 : -1;
+    if(key === 'date_asc') return a.date > b.date ? 1 : -1;
+    if(key === 'temp') return ((b.temp || {}).value || -1) - ((a.temp || {}).value || -1);
+    if(key === 'ul') return (b.breadth.up_limit || -1) - (a.breadth.up_limit || -1);
+    if(key === 'sent') return (b.sent || -1) - (a.sent || -1);
+    return 0;
+  });
+  return rows;
+}
+
+/* ---------------- ⑤ 卡片列表 ---------------- */
+function rvhListHTML(){
+  var rows = rvhFiltered();
+  if(!rows.length){
+    return '<div class="rvh-empty">没有符合条件的交易日。<br>试试放宽筛选或点「重置」。</div>';
+  }
+  var h = '<div class="rvh-cards">';
+  rows.forEach(function(x){
+    h += rvhCardHTML(x);
+  });
+  return h + '</div>';
+}
+
+function rvhCardHTML(x){
+  var t = x.temp || {};
+  var b = x.breadth || {};
+  var d = x.delta || {};
+  var pos = x.pos || {};
+  var tv = t.value;
+  var tone = rvhTone(tv);
+  var diff = rvhDiffOf(b, x.recomputed);
+  var h = '<div class="rvh-card' + (rvhS.cur === x.date ? ' on' : '') + '" data-date="' + x.date + '">';
+  h += '<div class="top"><span class="dt">' + rvhMd(x.date) + '<i>' + rvhWk(x.date) + '</i></span>';
+  h += '<span class="badge ' + tone + '">' + (tv == null ? '—' : tv) + '</span>';
+  if(x.extreme && x.extreme.length){
+    h += '<span class="ext">' + x.extreme.join('·').replace('极端', '') + '</span>';
+  }
+  h += '<span class="cyc">' + esc((x.cycle || {}).stage || '—') + '</span>';
+  h += '</div>';
+  h += '<div class="nums">' +
+    '<span><b style="color:var(--up)">' + rvhNum(b.up_limit) + '</b><em>涨停</em></span>' +
+    '<span><b style="color:var(--down)">' + rvhNum(b.down_limit) + '</b><em>跌停</em></span>' +
+    '<span><b>' + rvhNum(b.flat) + '</b><em>平盘</em></span>' +
+    '<span><b>' + esc(pos.text || '—') + '</b><em>仓位</em></span>' +
+    '</div>';
+  h += '<div class="sum">' + esc(x.ai_one || '（当日无 AI 摘要）') + '</div>';
+  h += '<div class="foot">';
+  if(diff.length) h += '<span class="mk" title="存档与本地日线重算不一致，详情可对照">修订 ' + diff.join('/') + '</span>';
+  else h += '<span class="mk ok">双口径一致</span>';
+  h += '<span class="go">详情 →</span></div>';
+  return h + '</div>';
+}
+
+function rvhDiffOf(br, rc){
+  var out = [];
+  if(!rc || rc.up_limit == null || !br) return out;
+  if(br.up_limit != null && br.up_limit !== rc.up_limit) out.push('涨' + (rc.up_limit - br.up_limit > 0 ? '+' : '') + (rc.up_limit - br.up_limit));
+  if(br.down_limit != null && br.down_limit !== rc.down_limit) out.push('跌' + (rc.down_limit - br.down_limit > 0 ? '+' : '') + (rc.down_limit - br.down_limit));
+  if(br.flat != null && br.flat !== rc.flat) out.push('平' + (rc.flat - br.flat > 0 ? '+' : '') + (rc.flat - br.flat));
+  return out;
+}
+
+function rvhRuleHTML(){
+  return '<div class="rvh-note" style="margin-top:16px">' +
+    '<b>口径说明</b>：卡片上的温度是每日 16:45 落库的牛熊 13 维加权分真值；缺失日显示「—」，' +
+    '不用涨跌结构估算（实测相关系数仅约 0.58，不够准）。<br>' +
+    '「情绪阶段」是本页按情绪分位做的走势分段：' + esc(rvhS.rule || '') + '</div>';
+}
+
+/* ---------------- 事件绑定 ---------------- */
+function bindRvhEvents(){
+  var w = $('rvhBody');
+  if(!w) return;
+  w.querySelectorAll('.rvh-cell').forEach(function(el){
+    el.addEventListener('click', function(){
+      rvhOpen(el.getAttribute('data-date'), true);
+    });
+  });
+  w.querySelectorAll('.rvh-card').forEach(function(el){
+    el.addEventListener('click', function(){ rvhOpen(el.getAttribute('data-date'), false); });
+  });
+  w.querySelectorAll('[data-win]').forEach(function(b){
+    b.addEventListener('click', function(){
+      var n = +b.getAttribute('data-win');
+      if(n === rvhS.win) return;
+      rvhS.win = n;
+      applyWindow();
+      renderAll();
+    });
+  });
+  var q = $('rvhQ');
+  if(q) q.addEventListener('input', function(){
+    rvhS.q = q.value;
+    var box = $('rvhList');
+    if(box) box.innerHTML = rvhListHTML();
+    bindCardEvents();
+  });
+  var st = $('rvhStage');
+  if(st) st.addEventListener('change', function(){
+    rvhS.stage = st.value;
+    var box = $('rvhList');
+    if(box) box.innerHTML = rvhListHTML();
+    bindCardEvents();
+  });
+  var ex = $('rvhExt');
+  if(ex) ex.addEventListener('change', function(){
+    rvhS.extremeOnly = ex.checked;
+    var box = $('rvhList');
+    if(box) box.innerHTML = rvhListHTML();
+    bindCardEvents();
+  });
+  var so = $('rvhSort');
+  if(so) so.addEventListener('change', function(){
+    rvhS.sort = so.value;
+    var box = $('rvhList');
+    if(box) box.innerHTML = rvhListHTML();
+    bindCardEvents();
+  });
+  var rs = $('rvhReset');
+  if(rs) rs.addEventListener('click', function(){
+    rvhS.q = ''; rvhS.stage = 'all'; rvhS.extremeOnly = false; rvhS.sort = 'date';
+    var box = $('rvhList');
+    if(box) box.innerHTML = rvhListHTML();
+    bindCardEvents();
+    var q2 = $('rvhQ'); if(q2) q2.value = '';
+    var st2 = $('rvhStage'); if(st2) st2.value = 'all';
+    var ex2 = $('rvhExt'); if(ex2) ex2.checked = false;
+    var so2 = $('rvhSort'); if(so2) so2.value = 'date';
+  });
+  bindCardEvents();
+}
+
+function bindCardEvents(){
+  var box = $('rvhList');
+  if(!box) return;
+  box.querySelectorAll('.rvh-card').forEach(function(el){
+    el.addEventListener('click', function(){ rvhOpen(el.getAttribute('data-date'), false); });
+  });
+}
+
+/* ---------------- ⑥ 详情（第 4 批实现） ---------------- */
+function rvhOpen(date, fromCal){
+  if(typeof rvhDrawer === 'function') return rvhDrawer(date, fromCal);
+  // 抽屉还没就位时：只做选中高亮，不重建整页（重建会丢掉热力图选中态与图表）
+  rvhS.cur = date;
+  var w = $('rvhBody');
+  if(!w) return;
+  w.querySelectorAll('.rvh-cell').forEach(function(el){
+    el.classList.toggle('on', el.getAttribute('data-date') === date);
+  });
+  w.querySelectorAll('.rvh-card').forEach(function(el){
+    el.classList.toggle('on', el.getAttribute('data-date') === date);
+  });
 }
 
 function rvWarnHTML(warns){
