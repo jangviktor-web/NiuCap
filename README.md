@@ -208,14 +208,14 @@
 
 <table>
 <tr>
-<td width="33%" valign="top"><a href="docs/screenshots/05-news.webp?v=20261213"><img src="docs/screenshots/05-news.webp?v=20261213" width="100%"/></a><br><b>📰 双源快讯</b><br><sub>新浪 7×24 + 同花顺双源互备去重，重大红条、情绪标签（看涨/看跌/中性），并联 Finlight/FreeNews/OkSurf 多源，关联股票点跳个股</sub></td>
-<td width="33%" valign="top"><a href="docs/screenshots/09-limitup.webp?v=20261213"><img src="docs/screenshots/09-limitup.webp?v=20261213" width="100%"/></a><br><b>🔥 连板梯队</b><br><sub>近 12 日 K 线算连板天数，首板/2板/3板/4+板分组，融合 6 阶段情绪周期</sub></td>
-<td width="33%" valign="top"><a href="docs/screenshots/10-theme.webp?v=20261213"><img src="docs/screenshots/10-theme.webp?v=20261213" width="100%"/></a><br><b>🎯 题材雷达</b><br><sub>行业板块四维评分融合去重，实时主线排行</sub></td>
+<td width="33%" valign="top"><b>📰 双源快讯</b><br><sub>新浪 7×24 + 同花顺双源互备去重，重大红条、情绪标签（看涨/看跌/中性），并联 Finlight/FreeNews/OkSurf 多源，关联股票点跳个股</sub><br><img src="docs/screenshots/05-news.webp?v=20261213" width="100%"/></td>
+<td width="33%" valign="top"><b>🔥 连板梯队</b><br><sub>近 12 日 K 线算连板天数，首板/2板/3板/4+板分组，融合 6 阶段情绪周期</sub><br><img src="docs/screenshots/09-limitup.webp?v=20261213" width="100%"/></td>
+<td width="33%" valign="top"><b>🎯 题材雷达</b><br><sub>行业板块四维评分融合去重，实时主线排行</sub><br><img src="docs/screenshots/10-theme.webp?v=20261213" width="100%"/></td>
 </tr>
 <tr>
-<td width="33%" valign="top"><a href="docs/screenshots/17-sector-sentiment.webp?v=20261213"><img src="docs/screenshots/17-sector-sentiment.webp?v=20261213" width="100%"/></a><br><b>🏭 板块舆情</b><br><sub>快讯按板块聚合多空热度，1/3/6/12/24 小时滚动窗口</sub></td>
-<td width="33%" valign="top"><a href="docs/screenshots/18-bullbear-light.webp?v=20261213"><img src="docs/screenshots/18-bullbear-light.webp?v=20261213" width="100%"/></a><br><b>🐂 牛熊速查 · 白天</b><br><sub>0~100 温度 + 六档仓位建议，情绪六维雷达与温度趋势</sub></td>
-<td width="33%" valign="top"><a href="shots/市场体检-明.png?v=20261213"><img src="shots/市场体检-明.png?v=20261213" width="100%"/></a><br><b>🩺 市场体检 · 白天</b><br><sub>破净率 / 风格罗盘 / 宽基 PE；自建分位攒够 30 天才显示，不编分位</sub></td>
+<td width="33%" valign="top"><b>🏭 板块舆情</b><br><sub>快讯按板块聚合多空热度，1/3/6/12/24 小时滚动窗口</sub><br><img src="docs/screenshots/17-sector-sentiment.webp?v=20261213" width="100%"/></td>
+<td width="33%" valign="top"><b>🐂 牛熊速查 · 白天</b><br><sub>0~100 温度 + 六档仓位建议，情绪六维雷达与温度趋势</sub><br><img src="docs/screenshots/18-bullbear-light.webp?v=20261213" width="100%"/></td>
+<td width="33%" valign="top"><b>🩺 市场体检 · 白天</b><br><sub>破净率 / 风格罗盘 / 宽基 PE；自建分位攒够 30 天才显示，不编分位</sub><br><img src="shots/市场体检-明.png?v=20261213" width="100%"/></td>
 </tr>
 </table>
 
@@ -225,9 +225,9 @@
 
 <table>
 <tr>
-<td width="33%" valign="top"><a href="docs/screenshots/02-newbie.webp?v=20261213"><img src="docs/screenshots/02-newbie.webp?v=20261213" width="100%"/></a><br><b>🌟 小白选股 🔒</b><br><sub>不填条件一键选股，四套方案逐条给理由与友好度评分（执行需登录）</sub></td>
-<td width="33%" valign="top"><a href="docs/screenshots/03-strategy.webp?v=20261213"><img src="docs/screenshots/03-strategy.webp?v=20261213" width="100%"/></a><br><b>🔍 策略选股 🔒</b><br><sub>29 个策略六类组织，点击即选、并集/交集秒扫全市场（执行需登录）</sub></td>
-<td width="33%" valign="top"><a href="docs/screenshots/04-screen.webp?v=20261213"><img src="docs/screenshots/04-screen.webp?v=20261213" width="100%"/></a><br><b>🎯 条件选股 🔒</b><br><sub>PE/PB/市值/涨跌幅/换手率/成交额自由组合 + 四套预设（执行需登录）</sub></td>
+<td width="33%" valign="top"><b>🌟 小白选股 🔒</b><br><sub>不填条件一键选股，四套方案逐条给理由与友好度评分（执行需登录）</sub><br><img src="docs/screenshots/02-newbie.webp?v=20261213" width="100%"/></td>
+<td width="33%" valign="top"><b>🔍 策略选股 🔒</b><br><sub>29 个策略六类组织，点击即选、并集/交集秒扫全市场（执行需登录）</sub><br><img src="docs/screenshots/03-strategy.webp?v=20261213" width="100%"/></td>
+<td width="33%" valign="top"><b>🎯 条件选股 🔒</b><br><sub>PE/PB/市值/涨跌幅/换手率/成交额自由组合 + 四套预设（执行需登录）</sub><br><img src="docs/screenshots/04-screen.webp?v=20261213" width="100%"/></td>
 </tr>
 </table>
 
@@ -237,14 +237,14 @@
 
 <table>
 <tr>
-<td width="33%" valign="top"><a href="docs/screenshots/08-stock.webp?v=20261213"><img src="docs/screenshots/08-stock.webp?v=20261213" width="100%"/></a><br><b>📈 个股分析</b><br><sub>K 线 + 60+ 指标与信号，资金流/筹码/基本面/研报公告</sub></td>
-<td width="33%" valign="top"><a href="docs/screenshots/06-backtest.webp?v=20261213"><img src="docs/screenshots/06-backtest.webp?v=20261213" width="100%"/></a><br><b>🧪 策略回测</b><br><sub>T+1/手续费/印花税/滑点真实约束，止损止盈、金字塔加仓，网格与走查防过拟合</sub></td>
-<td width="33%" valign="top"><a href="shots/仪表周期-明.png?v=20261213"><img src="shots/仪表周期-明.png?v=20261213" width="100%"/></a><br><b>📊 三表仪表 · 周期切换</b><br><sub>震荡/总结/均线三组仪表五档评级，1分~1月八档周期与 K 线同状态切换</sub></td>
+<td width="33%" valign="top"><b>📈 个股分析</b><br><sub>K 线 + 60+ 指标与信号，资金流/筹码/基本面/研报公告</sub><br><img src="docs/screenshots/08-stock.webp?v=20261213" width="100%"/></td>
+<td width="33%" valign="top"><b>🧪 策略回测</b><br><sub>T+1/手续费/印花税/滑点真实约束，止损止盈、金字塔加仓，网格与走查防过拟合</sub><br><img src="docs/screenshots/06-backtest.webp?v=20261213" width="100%"/></td>
+<td width="33%" valign="top"><b>📊 三表仪表 · 周期切换</b><br><sub>震荡/总结/均线三组仪表五档评级，1分~1月八档周期与 K 线同状态切换</sub><br><img src="shots/仪表周期-明.png?v=20261213" width="100%"/></td>
 </tr>
 <tr>
-<td width="33%" valign="top"><a href="docs/screenshots/22-factorlab-light.webp?v=20261213"><img src="docs/screenshots/22-factorlab-light.webp?v=20261213" width="100%"/></a><br><b>🧪 因子实验室 · 白天</b><br><sub>12 因子 IC/ICIR 检验，BH 校正 q 值，有效截面不足 250 日拒绝跑</sub></td>
-<td width="33%" valign="top"><a href="docs/screenshots/24-factorai-light.webp?v=20261213"><img src="docs/screenshots/24-factorai-light.webp?v=20261213" width="100%"/></a><br><b>✨ AI 解读 · 白天 🔒登录后</b><br><sub>检验结果翻译成小白大白话，数字全来自检验、LLM 只翻译</sub></td>
-<td width="33%" valign="top"><a href="docs/screenshots/26-stockfactor-light.webp?v=20261213"><img src="docs/screenshots/26-stockfactor-light.webp?v=20261213" width="100%"/></a><br><b>📈 个股因子画像 · 白天</b><br><sub>同批 12 因子给当前值 + 近 750 日历史分位，单票不做 IC</sub></td>
+<td width="33%" valign="top"><b>🧪 因子实验室 · 白天</b><br><sub>12 因子 IC/ICIR 检验，BH 校正 q 值，有效截面不足 250 日拒绝跑</sub><br><img src="docs/screenshots/22-factorlab-light.webp?v=20261213" width="100%"/></td>
+<td width="33%" valign="top"><b>✨ AI 解读 · 白天 🔒登录后</b><br><sub>检验结果翻译成小白大白话，数字全来自检验、LLM 只翻译</sub><br><img src="docs/screenshots/24-factorai-light.webp?v=20261213" width="100%"/></td>
+<td width="33%" valign="top"><b>📈 个股因子画像 · 白天</b><br><sub>同批 12 因子给当前值 + 近 750 日历史分位，单票不做 IC</sub><br><img src="docs/screenshots/26-stockfactor-light.webp?v=20261213" width="100%"/></td>
 </tr>
 </table>
 
@@ -254,9 +254,9 @@
 
 <table>
 <tr>
-<td width="33%" valign="top"><a href="shots/国家队追踪.png?v=20261213"><img src="shots/国家队追踪.png?v=20261213" width="100%"/></a><br><b>🏦 国家队 ETF 申赎追踪 · 白天</b><br><sub>35 只汇金系宽基每日净买卖=份额变化×净值，申赎口径与成交额严格分开，篮子≠汇金实际持仓如实标注</sub></td>
-<td width="33%" valign="top"><a href="shots/ETF规模占比v2-明.png?v=20261213"><img src="shots/ETF规模占比v2-明.png?v=20261213" width="100%"/></a><br><b>🧱 沪深300 ETF 规模占比 · 白天</b><br><sub>合计规模÷流通市值，同源同单位；季报点不插值、不接到今天</sub></td>
-<td width="33%" valign="top"><a href="docs/screenshots/07-about.webp?v=20261213"><img src="docs/screenshots/07-about.webp?v=20261213" width="100%"/></a><br><b>ℹ️ 关于</b><br><sub>指标数/策略数后端实时统计，附技术实现、数据源与免责声明</sub></td>
+<td width="33%" valign="top"><b>🏦 国家队 ETF 申赎追踪 · 白天</b><br><sub>35 只汇金系宽基每日净买卖=份额变化×净值，申赎口径与成交额严格分开，篮子≠汇金实际持仓如实标注</sub><br><img src="shots/国家队追踪.png?v=20261213" width="100%"/></td>
+<td width="33%" valign="top"><b>🧱 沪深300 ETF 规模占比 · 白天</b><br><sub>合计规模÷流通市值，同源同单位；季报点不插值、不接到今天</sub><br><img src="shots/ETF规模占比v2-明.png?v=20261213" width="100%"/></td>
+<td width="33%" valign="top"><b>ℹ️ 关于</b><br><sub>指标数/策略数后端实时统计，附技术实现、数据源与免责声明</sub><br><img src="docs/screenshots/07-about.webp?v=20261213" width="100%"/></td>
 </tr>
 </table>
 
@@ -267,27 +267,27 @@
 
 <table>
 <tr>
-<td width="33%" valign="top"><a href="docs/screenshots/20-theme-light.webp?v=20261213"><img src="docs/screenshots/20-theme-light.webp?v=20261213" width="100%"/></a><br><b>🌗 白天模式</b><br><sub>浅色画布（默认），红涨绿跌成立</sub></td>
-<td width="33%" valign="top"><a href="docs/screenshots/21-theme-dark.webp?v=20261213"><img src="docs/screenshots/21-theme-dark.webp?v=20261213" width="100%"/></a><br><b>🌗 夜间模式</b><br><sub>Binance 风格暗色，切一次即记住</sub></td>
-<td width="33%" valign="top"><a href="docs/screenshots/19-bullbear-dark.webp?v=20261213"><img src="docs/screenshots/19-bullbear-dark.webp?v=20261213" width="100%"/></a><br><b>🐂 牛熊速查 · 夜间</b><br><sub>温度色跨主题恒定，不随涨跌色漂移</sub></td>
+<td width="33%" valign="top"><b>🌗 白天模式</b><br><sub>浅色画布（默认），红涨绿跌成立</sub><br><img src="docs/screenshots/20-theme-light.webp?v=20261213" width="100%"/></td>
+<td width="33%" valign="top"><b>🌗 夜间模式</b><br><sub>Binance 风格暗色，切一次即记住</sub><br><img src="docs/screenshots/21-theme-dark.webp?v=20261213" width="100%"/></td>
+<td width="33%" valign="top"><b>🐂 牛熊速查 · 夜间</b><br><sub>温度色跨主题恒定，不随涨跌色漂移</sub><br><img src="docs/screenshots/19-bullbear-dark.webp?v=20261213" width="100%"/></td>
 </tr>
 <tr>
-<td width="33%" valign="top"><a href="shots/市场体检-暗.png?v=20261213"><img src="shots/市场体检-暗.png?v=20261213" width="100%"/></a><br><b>🩺 市场体检 · 夜间</b><br><sub>红涨绿跌跨主题恒定，0% 分位照实显示</sub></td>
-<td width="33%" valign="top"><a href="shots/国家队追踪-夜间.png?v=20261213"><img src="shots/国家队追踪-夜间.png?v=20261213" width="100%"/></a><br><b>🏦 国家队追踪 · 夜间</b><br><sub>图表令牌换肤，份额 T+1 发布、定时主抓+兜底</sub></td>
-<td width="33%" valign="top"><a href="shots/ETF规模占比v2-暗.png?v=20261213"><img src="shots/ETF规模占比v2-暗.png?v=20261213" width="100%"/></a><br><b>🧱 ETF 规模占比 · 夜间</b><br><sub>轴/网格走图表令牌，61 期横轴动态抽稀</sub></td>
+<td width="33%" valign="top"><b>🩺 市场体检 · 夜间</b><br><sub>红涨绿跌跨主题恒定，0% 分位照实显示</sub><br><img src="shots/市场体检-暗.png?v=20261213" width="100%"/></td>
+<td width="33%" valign="top"><b>🏦 国家队追踪 · 夜间</b><br><sub>图表令牌换肤，份额 T+1 发布、定时主抓+兜底</sub><br><img src="shots/国家队追踪-夜间.png?v=20261213" width="100%"/></td>
+<td width="33%" valign="top"><b>🧱 ETF 规模占比 · 夜间</b><br><sub>轴/网格走图表令牌，61 期横轴动态抽稀</sub><br><img src="shots/ETF规模占比v2-暗.png?v=20261213" width="100%"/></td>
 </tr>
 <tr>
-<td width="33%" valign="top"><a href="docs/screenshots/23-factorlab-dark.webp?v=20261213"><img src="docs/screenshots/23-factorlab-dark.webp?v=20261213" width="100%"/></a><br><b>🧪 因子实验室 · 夜间</b><br><sub>分层条正负用涨跌色，q&lt;0.001 收敛显示</sub></td>
-<td width="33%" valign="top"><a href="docs/screenshots/25-factorai-dark.webp?v=20261213"><img src="docs/screenshots/25-factorai-dark.webp?v=20261213" width="100%"/></a><br><b>✨ AI 解读 · 夜间 🔒登录后</b><br><sub>缓存 30 分钟命中不扣配额，与小白讲解共用配额池</sub></td>
-<td width="33%" valign="top"><a href="docs/screenshots/27-stockfactor-dark.webp?v=20261213"><img src="docs/screenshots/27-stockfactor-dark.webp?v=20261213" width="100%"/></a><br><b>📈 个股因子画像 · 夜间</b><br><sub>纯本地计算不扣配额，样本不足不编分位</sub></td>
+<td width="33%" valign="top"><b>🧪 因子实验室 · 夜间</b><br><sub>分层条正负用涨跌色，q&lt;0.001 收敛显示</sub><br><img src="docs/screenshots/23-factorlab-dark.webp?v=20261213" width="100%"/></td>
+<td width="33%" valign="top"><b>✨ AI 解读 · 夜间 🔒登录后</b><br><sub>缓存 30 分钟命中不扣配额，与小白讲解共用配额池</sub><br><img src="docs/screenshots/25-factorai-dark.webp?v=20261213" width="100%"/></td>
+<td width="33%" valign="top"><b>📈 个股因子画像 · 夜间</b><br><sub>纯本地计算不扣配额，样本不足不编分位</sub><br><img src="docs/screenshots/27-stockfactor-dark.webp?v=20261213" width="100%"/></td>
 </tr>
 <tr>
-<td width="33%" valign="top"><a href="shots/仪表周期-暗.png?v=20261213"><img src="shots/仪表周期-暗.png?v=20261213" width="100%"/></a><br><b>📊 三表仪表 · 夜间</b><br><sub>指针角度与白天一致，周期条一行不换行</sub></td>
-<td width="33%" valign="top"><a href="shots/仪表周期-窄屏.png?v=20261213"><img src="shots/仪表周期-窄屏.png?v=20261213" width="100%"/></a><br><b>📱 三表仪表 · 窄屏</b><br><sub>390px 单行放下 8 档周期，无横向滚动</sub></td>
-<td width="33%" valign="top"><a href="shots/仪表周期-月线无评级.png?v=20261213"><img src="shots/仪表周期-月线无评级.png?v=20261213" width="100%"/></a><br><b>⚠️ 三表仪表 · 根数不足</b><br><sub>月线 28 根不够 200 周期均线，显示「本周期无评级」不编结论</sub></td>
+<td width="33%" valign="top"><b>📊 三表仪表 · 夜间</b><br><sub>指针角度与白天一致，周期条一行不换行</sub><br><img src="shots/仪表周期-暗.png?v=20261213" width="100%"/></td>
+<td width="33%" valign="top"><b>📱 三表仪表 · 窄屏</b><br><sub>390px 单行放下 8 档周期，无横向滚动</sub><br><img src="shots/仪表周期-窄屏.png?v=20261213" width="100%"/></td>
+<td width="33%" valign="top"><b>⚠️ 三表仪表 · 根数不足</b><br><sub>月线 28 根不够 200 周期均线，显示「本周期无评级」不编结论</sub><br><img src="shots/仪表周期-月线无评级.png?v=20261213" width="100%"/></td>
 </tr>
 <tr>
-<td width="33%" valign="top"><a href="shots/ETF规模占比v2-窄屏.png?v=20261213"><img src="shots/ETF规模占比v2-窄屏.png?v=20261213" width="100%"/></a><br><b>🧱 ETF 规模占比 · 窄屏</b><br><sub>390px 主读数与双图不溢出、横轴再抽稀</sub></td>
+<td width="33%" valign="top"><b>🧱 ETF 规模占比 · 窄屏</b><br><sub>390px 主读数与双图不溢出、横轴再抽稀</sub><br><img src="shots/ETF规模占比v2-窄屏.png?v=20261213" width="100%"/></td>
 </tr>
 </table>
 
