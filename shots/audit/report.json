@@ -1,17 +1,17 @@
 {
- "passes": 73,
+ "passes": 74,
  "fails": [],
  "summary": {
   "themes": {
    "dark": {
     "w": 1196,
     "h": 260,
-    "nonEmpty": 111259
+    "nonEmpty": 115107
    },
    "glass": {
     "w": 1196,
     "h": 260,
-    "nonEmpty": 111259
+    "nonEmpty": 115107
    }
   },
   "mobile_review": 0,

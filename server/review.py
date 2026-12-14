@@ -579,9 +579,19 @@ def _volume_guard_ai(out: Dict[str, Any], d: Dict[str, Any],
     if not info:
         return None
     rewritten = False
+    # 标题字段兼容：老/新模型可能给 stage 或 title，二者视为同一标题
+    if not out.get("stage") and out.get("title"):
+        out["stage"] = out.get("title")
+    title0 = out.get("title") or out.get("stage")
     stage0, summary0 = out.get("stage"), out.get("summary")
     if _volume_conflict_in(stage0, info):
         out["stage"] = _rewrite_volume_text(stage0, info)
+        rewritten = True
+    if _volume_conflict_in(title0, info) and out.get("title") is not None:
+        new_title = _rewrite_volume_text(title0, info)
+        if _volume_conflict_in(new_title, info):
+            new_title = _data_stage_title(d, info)
+        out["title"] = new_title
         rewritten = True
     if _volume_conflict_in(summary0, info):
         out["summary"] = _rewrite_volume_text(summary0, info)
@@ -589,6 +599,9 @@ def _volume_guard_ai(out: Dict[str, Any], d: Dict[str, Any],
     # 改写后仍冲突（理论少见）：标题降级为数据归纳；summary 冲突则按方向置空量能词
     if _volume_conflict_in(out.get("stage"), info):
         out["stage"] = _data_stage_title(d, info)
+        rewritten = True
+    if _volume_conflict_in(out.get("title"), info):
+        out["title"] = _data_stage_title(d, info)
         rewritten = True
     if _volume_conflict_in(out.get("summary"), info):
         out["summary"] = _rewrite_volume_text(out.get("summary"), info)
@@ -599,9 +612,40 @@ def _volume_guard_ai(out: Dict[str, Any], d: Dict[str, Any],
         out["takeaway"] = out.get("summary")
     chk = {"delta": info["delta"], "pct": info["pct"],
            "direction": info["direction"], "rewritten": rewritten,
+           "title_before": title0, "title_after": out.get("stage"),
            "stage_before": stage0, "stage_after": out.get("stage")}
     out["volume_check"] = chk
     return chk
+
+
+def _correct_ai_for_view(ai: Dict[str, Any], d: Dict[str, Any],
+                         prev_data: Optional[Dict[str, Any]] = None) -> tuple:
+    """每日页展示层：历史存档标题/摘要量能矛盾时按成交额方向校正（不改存档原文）。
+
+    返回 (corrected_ai, corrected_bool)。
+    """
+    if not ai:
+        return ai, False
+    info = _volume_delta_info(d, prev_data)
+    if not info:
+        return ai, False
+    out = dict(ai)
+    changed = False
+    for k in ("stage", "title", "summary", "takeaway"):
+        txt = out.get(k)
+        if not txt or not _volume_conflict_in(str(txt), info):
+            continue
+        new = _rewrite_volume_text(str(txt), info)
+        if _volume_conflict_in(new, info):
+            if k in ("stage", "title"):
+                new = _data_stage_title(d, info)
+            else:
+                new = (new or "").replace("放量", "").replace("缩量", "")
+        out[k] = new
+        changed = True
+    if changed and ai.get("takeaway") == ai.get("summary") and out.get("takeaway") != out.get("summary"):
+        out["takeaway"] = out.get("summary")
+    return out, changed
 
 
 def _consistency_warnings(out: Dict[str, Any], d: Dict[str, Any]) -> List[str]:
@@ -708,7 +752,7 @@ def analyze(d: Dict[str, Any]) -> Dict[str, Any]:
         advice = {k: (str(adv_in.get(k)).strip()[:60] if isinstance(adv_in.get(k), str) and adv_in.get(k).strip() else None)
                   for k in ("position", "rhythm", "risk")}
         # 旧四字段兜底：老格式 / 模型没给全时能降级显示
-        stage = s("stage", 20)
+        stage = s("stage", 20) or s("title", 20)
         summary = s("summary", 160) or s("takeaway", 160)
         ml = lines(obj.get("mainlines"), 3, 16, 70)
         var = lines(obj.get("variables"), 3, 24, 70)
@@ -2168,7 +2212,22 @@ def day_view(date: Optional[str] = None) -> Dict[str, Any]:
                "sectors": _sector_changes(data, prev_data),
                "ladder": _ladder_changes(data, prev_data)}
     ai = rec.get("ai") or {}
-    vol_flag = _volume_flag(ai, _volume_delta_info(data, prev_data))
+    _vinfo = _volume_delta_info(data, prev_data)
+    vol_flag = _volume_flag(ai, _vinfo)
+    ai_raw_stage = ai.get("stage")
+    ai, _vol_corrected = _correct_ai_for_view(ai, data, prev_data)
+    if _vol_corrected and vol_flag.get("ai_volume_conflict"):
+        pct = (_vinfo or {}).get("pct")
+        pct_txt = f"{pct:+.2f}%" if pct is not None else "—"
+        vol_flag = dict(vol_flag,
+                        ai_volume_corrected=True,
+                        ai_volume_original_stage=ai_raw_stage,
+                        ai_volume_note=(
+                            f"存档 AI 原文量能表述与两市成交额较前日 {pct_txt} 方向矛盾；"
+                            f"本页标题与结论已按成交额方向校正为「{ai.get('stage') or '—'}」，"
+                            "存档原文未改写。"))
+    else:
+        vol_flag = dict(vol_flag, ai_volume_corrected=False)
     ladder_meta = _ladder_meta(rec)
     # 一致性提示按当前统一口径重算（老存档里存着的「以牛熊速查档位为准」不再直接透出）
     def _norm_old_warnings(ws):
@@ -2248,6 +2307,8 @@ def day_view(date: Optional[str] = None) -> Dict[str, Any]:
             "warnings": ai_warnings,
             "generated_at": ai.get("generated_at"),
             "volume_conflict": vol_flag["ai_volume_conflict"],
+            "volume_corrected": vol_flag.get("ai_volume_corrected", False),
+            "volume_original_stage": vol_flag.get("ai_volume_original_stage"),
             "volume_note": vol_flag["ai_volume_note"],
         },
         "cycle_rule": _CYCLE_RULE_TEXT,

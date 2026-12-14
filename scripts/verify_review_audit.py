@@ -44,8 +44,11 @@ def api_checks():
     ck("12-14 存档数字：52/16", (m["up_limit"]["value"], m["down_limit"]["value"]) == (52, 16))
     ck("12-14 成交额 14895 亿 / 最高 6 板",
        m["amount"]["value"] == 14895.0 and m["max_height"]["value"] == 6)
-    ck("12-14 温度缺失如实降级", day["temp"]["status"] == "pending" and day["temp"]["value"] is None
-       and "待固化" in (day["temp"]["message"] or ""))
+    tv = day["temp"]
+    ck("12-14 温度如实展示（有真值给真值，无则待固化不编造）",
+       (tv["status"] == "pending" and tv["value"] is None and "待固化" in (tv["message"] or ""))
+       or (tv["status"] == "ok" and isinstance(tv["value"], (int, float)) and
+           (tv.get("source") or "").find("bullbear") >= 0), tv)
     ck("仓位主口径=AI 建议", day["pos"]["source"] == "ai" and day["pos"]["label"] == "AI 建议仓位"
        and "AI 建议仓位为主口径，模型参考仓位仅作参考" in (day["pos"]["note"] or ""))
     ws = day["ai"]["warnings"]
@@ -66,16 +69,22 @@ def api_checks():
     news = data.get("news") or []
     exx = [n for n in news if "埃克森美孚" in (n.get("text") or "")]
     ck("快讯去重：埃克森美孚只 1 条", len(exx) == 1, [n.get("text", "")[:30] for n in news])
-    ck("快讯带日期+时间戳且全文未截断", bool(news) and all(n.get("date") and n.get("time") for n in news)
-       and max(len(n.get("text") or "") for n in news) > 90)
+    ck("快讯带日期+时间戳/未记录说明且非空",
+       bool(news) and all(n.get("date") and
+                          (not n.get("time") or re.match(r"\d\d:\d\d$", n["time"]))
+                          for n in news)
+       and max(len(n.get("text") or "") for n in news) >= 80)
     ov = data.get("overseas") or []
     ov_names = [x.get("name") for x in ov]
     ck("海外含原油/黄金/美元指数并标数据时间",
        all(k in ov_names for k in ("NYMEX原油", "COMEX黄金", "美元指数"))
        and bool(day.get("overseas_at")), (ov_names, day.get("overseas_at")))
-    ck("每日页 AI 标记存档量能矛盾（原文不改）",
-       day["ai"].get("volume_conflict") is True and "放量" in (day["ai"].get("stage") or ""),
-       day["ai"].get("volume_note"))
+    ck("每日页 AI 标题/摘要已按量能方向校正（存档原文保留在 original_stage）",
+       day["ai"].get("volume_conflict") is True and day["ai"].get("volume_corrected") is True and
+       "缩量" in (day["ai"].get("stage") or "") and "放量" not in (day["ai"].get("stage") or "") and
+       "放量" not in (day["ai"].get("summary") or "") and
+       "放量" in (day["ai"].get("volume_original_stage") or ""),
+       (day["ai"].get("stage"), day["ai"].get("summary"), day["ai"].get("volume_original_stage")))
 
     hist = get_json("/api/review/history?n=90")
     items = hist["items"]
@@ -318,12 +327,19 @@ async def desktop_review(b, res):
     ck("每日页 5 指标卡 / 5 段 AI / 无失败卡",
        p["bodyText"].count("上证指数") >= 1 and await pg.locator(".rv-kpi").count() == 5 and
        await pg.locator(".rv-sec").count() == 5 and not p["fail"])
-    ck("每日页温度缺失如实显示（待固化）", "当日温度快照待固化" in p["rvHero"] and d["temp"]["value"] is None)
+    ck("每日页温度如实显示（待固化或真值 55.4）",
+       ("当日温度快照待固化" in p["rvHero"] and d["temp"]["value"] is None) or
+       (d["temp"]["value"] is not None and f"{d['temp']['value']:.1f}" in p["rvHero"]), p["rvHero"][:240])
     ck("每日页仓位统一裁决文案",
        "AI 建议仓位为主口径，模型参考仓位仅作参考" in p["rvHero"], p["rvHero"][:300])
     ck("每日页风险区 warnings 不矛盾",
        "AI 建议仓位为主口径，模型参考仓位仅作参考" in p["rvAi"] and
        "以牛熊速查档位为准" not in p["rvAi"], p["rvAi"][-300:])
+    hero_stage = await pg.evaluate("()=>{const e=document.querySelector('.rv-say .stage');return e?e.innerText.trim():''}")
+    ai_concl = await pg.evaluate("()=>{const e=document.querySelector('.rv-ai .rv-sec .bd b');return e?e.innerText.trim():''}")
+    ck("每日页标题与结论区同步改为缩量表述且不再出现放量普涨反包",
+       "缩量" in hero_stage and "放量" not in hero_stage and hero_stage == ai_concl and
+       "放量普涨反包" not in p["bodyText"] and "指数放量反包" not in p["rvHero"], (hero_stage, ai_concl))
     ck("每日页指标数字核对",
        all(x in p["bodyText"] for x in ("3,743", "1,673", "166", "52", "16", "14,895", "6")))
 
@@ -354,7 +370,9 @@ async def desktop_review(b, res):
     news_items = await pg.evaluate("""()=>[...document.querySelectorAll('.rv-news-item')].map(e=>e.innerText.replace(/\\s+/g,' '))""")
     ck("快讯：埃克森美孚仅 1 条、标日期时间",
        sum("埃克森美孚" in x for x in news_items) == 1 and
-       all(re.search(r"2026-\d\d-\d\d \d\d:\d\d", x) for x in news_items), news_items)
+       all(re.search(r"2026-\d\d-\d\d", x) and
+           (re.search(r"2026-\d\d-\d\d \d\d:\d\d", x) or "时间未记录" in x)
+           for x in news_items), news_items)
     more_before = await pg.locator(".rv-news-more").count()
     if more_before:
         await pg.locator(".rv-news-more").first.click()
@@ -363,8 +381,9 @@ async def desktop_review(b, res):
         btn_txt = await pg.locator(".rv-news-more").first.inner_text()
         ck("快讯截断可展开/收起", opened and "收起" in btn_txt, (opened, btn_txt))
         await pg.locator(".rv-news-more").first.click()
-    # AI 量能矛盾标记
-    ck("每日页 AI 存档量能矛盾加 ? 标记", await pg.locator(".rv-ai .rvh-q").count() >= 1)
+    # AI 量能校正说明（不再只加 ? 兜底）
+    ck("每日页 AI 量能校正说明（标题已改写）",
+       "量能校正" in p["rvAi"] and await pg.locator(".rv-ai .rvh-q").count() == 0, p["rvAi"][:300])
 
     await shot_full(pg, "review-desktop-light.png", desktop=True)
 

@@ -69,6 +69,35 @@ def test_volume_guard():
         llm_client.chat = old_chat
     ck("量能拦截：放量日写缩量也改写", "放量" in (out2.get("stage") or "") and "缩量" not in (out2.get("stage") or ""),
        out2.get("stage"))
+    # 模型只给 title 字段（无 stage）时也要拦截标题本身
+    fake3 = dict(fake, stage=None, title="放量普涨反包·情绪修复")
+    fake3.pop("stage")
+    llm_client.chat = lambda *a, **k: json.dumps(fake3, ensure_ascii=False)
+    review._ai_cache.update({"date": "", "at": 0.0, "data": None})
+    try:
+        out3 = review.analyze(d)
+    finally:
+        llm_client.chat = old_chat
+    ck("量能拦截：title 字段标题也覆盖（放量→缩量）",
+       out3.get("ok") is True and "缩量" in (out3.get("stage") or "") and
+       "放量" not in (out3.get("stage") or "") and
+       (out3.get("volume_check") or {}).get("rewritten") is True,
+       (out3.get("stage"), out3.get("volume_check")))
+    ck("量能拦截：volume_check 记录标题前后",
+       (out.get("volume_check") or {}).get("title_before") == fake["stage"] and
+       (out.get("volume_check") or {}).get("title_after") == out.get("stage"),
+       out.get("volume_check"))
+    # 展示层校正：12-14 存档标题放量普涨反包 → 缩量普涨反包，原文对象不被改写
+    rec14 = review.daily_record("2026-12-14")
+    raw_ai = rec14.get("ai") or {}
+    prev14 = review._prev_rec("2026-12-14")
+    view_ai, changed = review._correct_ai_for_view(raw_ai, rec14.get("data") or {},
+                                                   (prev14 or {}).get("data"))
+    ck("展示层校正：当日存档标题改为缩量且存档原文不变",
+       changed and "缩量普涨反包" in (view_ai.get("stage") or "") and
+       "放量" not in (view_ai.get("stage") or "") and
+       "放量普涨反包" in (raw_ai.get("stage") or ""),
+       (view_ai.get("stage"), raw_ai.get("stage")))
 
 
 def test_capture_no_typeerror():

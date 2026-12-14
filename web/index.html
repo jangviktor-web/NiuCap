@@ -11629,7 +11629,11 @@ function rvAiHTML(d){
   }
   var volQ = '';
   if(ai.volume_conflict){
-    volQ = '<span class="rvh-q" style="vertical-align:-2px" title="' + esc(ai.volume_note || '存档 AI 原文量能表述与成交额方向矛盾') + '">?</span>';
+    if(ai.volume_corrected){
+      volQ = '<div class="rv-fine" style="margin:0 0 6px;color:#c2410c">量能校正：' + esc(ai.volume_note || '存档原文量能表述与成交额方向矛盾，本页标题与结论已按成交额方向校正') + '</div>';
+    }else{
+      volQ = '<span class="rvh-q" style="vertical-align:-2px" title="' + esc(ai.volume_note || '存档 AI 原文量能表述与成交额方向矛盾') + '">?</span>';
+    }
   }
   h += sec('结论', ai.present ? 'AI' : '',
     volQ + '<b>' + esc(ai.stage || '—') + '</b><br>' + esc(ai.summary || 'AI 解读未生成。'), true);
