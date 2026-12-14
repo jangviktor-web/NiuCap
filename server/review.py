@@ -16,6 +16,7 @@
 """
 import json
 import os
+import threading
 import time
 from typing import Any, Dict, List, Optional
 
@@ -531,6 +532,11 @@ def analyze(d: Dict[str, Any]) -> Dict[str, Any]:
 
 K_REVIEW_DAILY = "review_daily_json"
 _CAPTURE_AFTER = "15:05"          # 收盘 15:00 留 5 分钟给数据收尾
+# 收盘后日线要等 15:30 那次同步跑完（约 15:33）才有当日行；早于这个时点固化
+# 会把「上一交易日的宽度」挂到「今天」的日期上，比不固化更糟。所以生成前先
+# 确认当日日线真的落库了（见 _bars_ready）。
+_BARS_READY_AFTER = "15:40"
+_CAP_LOCK = threading.RLock()
 
 
 def _today() -> str:
@@ -572,6 +578,37 @@ def _after_close() -> bool:
 def _frozen() -> bool:
     """读缓存的窗口：收盘后到次日开盘前（凌晨看的是昨晚的报告，不是实时）。"""
     return _after_close() or time.strftime("%H:%M") < "09:15"
+
+
+def _bars_ready(date: Optional[str] = None) -> bool:
+    """当日日线是否已落库（≥3000 只才算），用于挡住「15:05-15:33 固化半截数据」。
+
+    查询失败时退回时间兜底（15:40 之后视为就绪），不因为查库出错就永远不固化。
+    """
+    d = date or _data_date()
+    try:
+        import store as _st
+        row = _st._conn().execute(
+            "select count(*) from daily_bars where date=?", (d,)).fetchone()
+        return bool(row and row[0] >= 3000)
+    except Exception:
+        return time.strftime("%H:%M") >= _BARS_READY_AFTER
+
+
+def latest_cached() -> Optional[Dict[str, Any]]:
+    """最近一份「有 data」的存档，供接口出错时兜底返回上一份完整报告。"""
+    for x in reversed(_all_recs()):
+        if isinstance(x.get("data"), dict) and x["data"].get("ok"):
+            return x
+    return None
+
+
+def _prev_rec(cur_date: str) -> Optional[Dict[str, Any]]:
+    """cur_date 之前最近一条存档（节假日自动跨过）。"""
+    for x in reversed(_all_recs()):
+        if (x.get("date") or "") < cur_date and isinstance(x.get("data"), dict):
+            return x
+    return None
 
 
 def _load_daily() -> List[Dict[str, Any]]:
@@ -619,24 +656,52 @@ def capture(d: Optional[Dict[str, Any]] = None, ai: Optional[Dict[str, Any]] = N
         import datetime as _dt
         if not _is_trading_day(_dt.date.today()):
             return None
+        # 当日日线还没落库（15:30 同步前的窗口）就不固化：否则会把上一交易日
+        # 的宽度/涨停挂到今天的日期上。等 5 分钟后的下一轮再试。
+        if not _bars_ready(today):
+            return None
+    # 单飞：预热线程与用户请求可能同时进来，重复 capture 会 append 重复行
+    # （历史里曾出现过同日两条）。锁的粒度是整段固化，内部没有再次进 capture 的路径。
+    with _CAP_LOCK:
+        return _capture_locked(d, ai, force, today)
+
+
+def _capture_locked(d: Optional[Dict[str, Any]], ai: Optional[Dict[str, Any]],
+                    force: bool, today: str) -> Optional[Dict[str, Any]]:
     lst = _load_daily()
     rec = next((x for x in lst if x.get("date") == today), None)
-    if d is None and (rec is None or force):
-        d = build()                     # force 或首固：重建数据（新维度要进来）
+    # 2026-12-14 故障修复：旧写法是 `if d is None and (rec is None or force)`，
+    # 于是「调用方传了 d（/api/review 就是这样）且当日还没记录」时 rec 仍是 None，
+    # 下一行 rec["data"] = d 直接 TypeError → 接口 500。
+    # 正确语义：记录不存在就新建（用传入的 d，或重建）；存在时只在传了 d / force 时覆盖。
+    touched = False
+    if rec is None:
+        if d is None:
+            d = build()                 # 首固：重建数据（新维度要进来）
         rec = {"date": today, "data": d, "ai": None, "at": int(time.time())}
         lst.append(rec)
-    if d is not None:
+        touched = True
+    elif d is not None:
         rec["data"] = d
+        touched = True
+    elif force:
+        rec["data"] = build()
+        touched = True
     if ai is not None:
         rec["ai"] = ai
+        touched = True
     elif rec.get("ai") is None:
         try:
             import llm_client
             if llm_client.is_ready():
                 rec["ai"] = analyze(rec.get("data") or {})
+                touched = bool(rec.get("ai"))
         except Exception:
             pass                      # AI 失败不阻断固化，事后 /analyze 可补
-    rec["at"] = int(time.time())
+    # 「生成于」只在真的写入新数据/AI 时更新。否则小时巡检与重启会把时间戳
+    # 一遍遍刷新，看起来像每天重算了很多次。
+    if touched or rec.get("at") is None:
+        rec["at"] = int(time.time())
     # 固化时顺手写派生字段（温度/仓位/摘要/连板高度/涨跌家数/成交额），
     # 让「今天」这一条与历史 30 条结构一致，不用等下次回填。
     try:
@@ -1317,3 +1382,326 @@ def backfill(force: bool = False) -> Dict[str, Any]:
             "temp_range": [min(v["value"] for v in vals), max(v["value"] for v in vals)] if vals else None,
             "note": "温度只用 bullbear_daily 真值，缺失日返回 null，不做估算（涨跌结构推不出 13 维温度）",
             "rule": _CYCLE_RULE_TEXT}
+
+
+# ==================== 每日复盘页：当日聚合视图 ====================
+# 复盘历史页是「30 天纵览」，这里回答「今天这一天讲透」：温度/仓位/指标 delta/
+# AI 分段/强势弱势/梯队/资金/龙虎榜/与昨日对比/明日可验证条件。
+# 原则与历史页一致：存档数字不改写；温度缺失如实标缺；仓位只给一个口径。
+
+_POS_RE = None
+
+
+def _short_pos(txt: Optional[str]) -> Optional[str]:
+    """从 AI 长句里抽一个短仓位标签，如「6-7成」「60%~70%」；抽不到就不显示。"""
+    global _POS_RE
+    if not txt:
+        return None
+    import re
+    if _POS_RE is None:
+        _POS_RE = re.compile(r"(\d+(?:\.\d+)?)\s*(?:[-~—–至到]\s*(\d+(?:\.\d+)?))?\s*(成|%)")
+    m = _POS_RE.search(txt)
+    if not m:
+        return None
+    lo, hi, unit = m.group(1), m.group(2), m.group(3)
+    return f"{lo}–{hi} {unit}" if hi else f"{lo} {unit}"
+
+
+def _pos_payload(rec: Dict[str, Any], band: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+    """仓位只保留一个主口径：AI 存档建议优先；模型档位另命名「模型参考仓位」。"""
+    ai = rec.get("ai") or {}
+    apos = ((ai.get("advice") or {}).get("position") or "").strip()
+    model = None
+    if band:
+        model = {"text": band.get("pos_text"), "band": band.get("name"),
+                 "lo": band.get("pos_lo"), "hi": band.get("pos_hi")}
+    if apos:
+        return {"source": "ai", "label": "AI 建议仓位", "short": _short_pos(apos),
+                "text": apos, "date": rec.get("date"), "model": model,
+                "note": "AI 存档建议；与模型档位是两套口径，不能直接比较，页面只把 AI 这条当主口径。"}
+    if model and model.get("text"):
+        return {"source": "model", "label": "模型参考仓位", "short": model["text"],
+                "text": (f"牛熊温度档位换算：{model['text']}"
+                         + (f"（{model['band']}）" if model.get("band") else "")),
+                "date": rec.get("date"), "model": model,
+                "note": "模型口径：牛熊温度分数映射的仓位区间，不是 AI 建议。"}
+    return {"source": "none", "label": "仓位", "short": None, "text": None,
+            "date": None, "model": model, "note": "当日既无 AI 建议，也无模型档位。"}
+
+
+def _latest_temp(bb: Dict[str, Dict[str, Any]]) -> Optional[Dict[str, Any]]:
+    items = [x for x in bb.values() if x.get("score") is not None and x.get("date")]
+    if not items:
+        return None
+    items.sort(key=lambda x: x["date"])
+    last = items[-1]
+    return {"date": last["date"], "value": last["score"],
+            "band": last.get("band"), "pos_text": last.get("pos_text")}
+
+
+def _idx_of(data: Dict[str, Any], code: str) -> Dict[str, Any]:
+    for x in data.get("indices") or []:
+        if x.get("code") == code:
+            return x
+    return {}
+
+
+def _metric_rows(cur: Dict[str, Any], prev: Dict[str, Any]) -> List[Dict[str, Any]]:
+    """核心指标 + 较昨日 delta。全部取存档原值，不做口径改写。"""
+    rows: List[Dict[str, Any]] = []
+
+    def add(key, label, value, prev_v, unit="", digits=0, src="", extra=None):
+        d = _delta(value, prev_v)
+        pct = None
+        try:
+            if value is not None and prev_v not in (None, 0):
+                pct = round((float(value) - float(prev_v)) / abs(float(prev_v)) * 100, 2)
+        except (TypeError, ValueError, ZeroDivisionError):
+            pct = None
+        r = {"key": key, "label": label, "value": value, "prev": prev_v,
+             "delta": d, "pct": pct, "unit": unit, "digits": digits, "source": src}
+        if extra:
+            r.update(extra)
+        rows.append(r)
+
+    for code, label in (("sh000001", "上证指数"), ("sz399001", "深证成指"), ("sz399006", "创业板指")):
+        c, p = _idx_of(cur, code), _idx_of(prev, code)
+        add(code, label, c.get("price"), p.get("price"), "", 2, "存档 · 收盘点位",
+            {"chg": c.get("change_pct"), "prev_chg": p.get("change_pct")})
+    add("amount", "两市成交额", _amt_yi({"data": cur}), _amt_yi({"data": prev}),
+        "亿", 0, "存档 · 沪深合计")
+    cb, pb = cur.get("breadth") or {}, prev.get("breadth") or {}
+    add("up", "上涨家数", cb.get("up"), pb.get("up"), "家", 0, "存档 · 收盘宽度")
+    add("down", "下跌家数", cb.get("down"), pb.get("down"), "家", 0, "存档 · 收盘宽度")
+    add("flat", "平盘家数", cb.get("flat"), pb.get("flat"), "家", 0, "存档 · 收盘宽度")
+    add("up_limit", "涨停家数", cb.get("up_limit"), pb.get("up_limit"), "家", 0,
+        "存档 · 交易所涨停价口径")
+    add("down_limit", "跌停家数", cb.get("down_limit"), pb.get("down_limit"), "家", 0,
+        "存档 · 交易所跌停价口径")
+    cl, pl = cur.get("ladder") or {}, prev.get("ladder") or {}
+    add("max_height", "最高连板", cl.get("max_height"), pl.get("max_height"), "板", 0,
+        "存档 · 连板梯队")
+    rate_c = None if cl.get("rate") is None else round(float(cl["rate"]) * 100, 1)
+    rate_p = None if pl.get("rate") is None else round(float(pl["rate"]) * 100, 1)
+    add("rate", "连板率", rate_c, rate_p, "%", 1, "存档 · 连板数/涨停数")
+    return rows
+
+
+def _sector_changes(cur: Dict[str, Any], prev: Dict[str, Any]) -> Dict[str, Any]:
+    def top_map(d):
+        return {x.get("name"): x for x in ((d.get("sectors") or {}).get("top") or []) if x.get("name")}
+    ct, pt = top_map(cur), top_map(prev)
+    common = []
+    for nm in ct:
+        if nm in pt:
+            c, p = ct[nm], pt[nm]
+            common.append({"name": nm, "chg": c.get("chg"), "prev_chg": p.get("chg"),
+                           "delta": _delta(c.get("chg"), p.get("chg")),
+                           "leader": c.get("leader")})
+    return {"added": [ct[n] for n in ct if n not in pt][:5],
+            "dropped": [pt[n] for n in pt if n not in ct][:5],
+            "common": sorted(common, key=lambda x: x["name"])}
+
+
+def _ladder_changes(cur: Dict[str, Any], prev: Dict[str, Any]) -> Dict[str, Any]:
+    cl, pl = cur.get("ladder") or {}, prev.get("ladder") or {}
+    ctiers, ptiers = cl.get("ladder") or {}, pl.get("ladder") or {}
+    tiers = []
+    for k in ctiers:
+        c = (ctiers.get(k) or {}).get("count")
+        p = (ptiers.get(k) or {}).get("count")
+        tiers.append({"tier": k, "count": c, "prev": p, "delta": _delta(c, p)})
+    return {"tiers": tiers,
+            "max_height": cl.get("max_height"), "prev_max_height": pl.get("max_height"),
+            "rate": cl.get("rate"), "prev_rate": pl.get("rate"),
+            "phase": cl.get("phase"), "prev_phase": pl.get("phase")}
+
+
+def _watch_conditions(cur: Dict[str, Any], prev: Dict[str, Any],
+                      pos: Dict[str, Any]) -> Dict[str, Any]:
+    """明日关注：只写能用次日盘中数据验证的阈值，不写观点。"""
+    br = cur.get("breadth") or {}
+    ld = cur.get("ladder") or {}
+    amt = _amt_yi({"data": cur})
+    ul = br.get("up_limit") or 0
+    dl = br.get("down_limit") or 0
+    mh = ld.get("max_height") or 0
+    sh = _idx_of(cur, "sh000001").get("price")
+    rows: List[Dict[str, Any]] = []
+    if amt:
+        rows.append({
+            "key": "amount", "label": "量能",
+            "up": round(amt * 1.05), "down": round(amt * 0.90), "unit": "亿",
+            "up_text": f"成交额 ≥ {round(amt * 1.05):,} 亿", "down_text": f"成交额 ≤ {round(amt * 0.90):,} 亿",
+            "up_meaning": "放量，情绪延续", "down_meaning": "缩量，防退潮",
+            "basis": f"以今日 {round(amt):,} 亿为基准 ±5%/-10%"})
+    if ul:
+        rows.append({
+            "key": "up_limit", "label": "涨停家数",
+            "up": round(ul * 1.15), "down": max(10, round(ul * 0.60)), "unit": "家",
+            "up_text": f"涨停 ≥ {round(ul * 1.15)} 家", "down_text": f"涨停 ≤ {max(10, round(ul * 0.60))} 家",
+            "up_meaning": "赚钱效应扩散", "down_meaning": "情绪转弱",
+            "basis": f"以今日 {ul} 家为基准 +15%/-40%"})
+    if mh:
+        rows.append({
+            "key": "max_height", "label": "连板高度",
+            "up": mh + 1, "down": max(1, mh - 1), "unit": "板",
+            "up_text": f"最高板 ≥ {mh + 1} 板", "down_text": f"最高板 ≤ {max(1, mh - 1)} 板",
+            "up_meaning": "空间打开", "down_meaning": "高度压缩",
+            "basis": f"今日最高 {mh} 板"})
+    rows.append({
+        "key": "down_limit", "label": "跌停家数",
+        "up": max(25, round(dl * 1.5)), "down": None, "unit": "家",
+        "up_text": f"跌停 ≥ {max(25, round(dl * 1.5))} 家", "down_text": None,
+        "up_meaning": "风险集中释放，谨慎", "down_meaning": None,
+        "basis": f"今日 {dl} 家；阈值取 25 家与今日 1.5 倍的较大者"})
+    if sh:
+        rows.append({
+            "key": "sh", "label": "上证收盘",
+            "up": round(sh, 2), "down": round(sh * 0.985, 2), "unit": "点",
+            "up_text": f"上证 ≥ {sh:.2f}", "down_text": f"上证 ≤ {sh * 0.985:.2f}",
+            "up_meaning": "守住今日收盘", "down_meaning": "回吐今日涨幅的 1.5%",
+            "basis": f"今日收 {sh:.2f}"})
+    ai = cur.get("_ai") or {}
+    vars_ = [{"name": x.get("name"), "note": x.get("note")}
+             for x in (ai.get("variables") or []) if x.get("name")]
+    return {"thresholds": rows, "ai_vars": vars_,
+            "pos": {"label": pos.get("label"), "text": pos.get("text")},
+            "disclaimer": "以上为可验证的数据阈值与存档 AI 变量，用于次日对照，不构成投资建议。"}
+
+
+def _status_of(rec: Optional[Dict[str, Any]], date: str, *, live: bool = False,
+               stale: bool = False, reason: str = "") -> Dict[str, Any]:
+    if rec is None:
+        return {"state": "degraded", "label": "数据不可用", "cache_date": None,
+                "generated_at": None, "stale": True, "note": reason or "上游数据未就绪"}
+    at = rec.get("at")
+    gen = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(at)) if at else None
+    if live:
+        return {"state": "live", "label": "盘中实时", "cache_date": rec.get("date"),
+                "generated_at": gen, "stale": False,
+                "note": "盘中为实时快照，收盘后自动固化为当日报告"}
+    return {"state": ("stale" if stale else "cached"),
+            "label": ("缓存（生成失败，展示上一份）" if stale else "已固化"),
+            "cache_date": rec.get("date"), "generated_at": gen, "stale": stale,
+            "note": reason or ("当日收盘报告已固化，不再重复刷新" if not stale else "")}
+
+
+def day_view(date: Optional[str] = None) -> Dict[str, Any]:
+    """每日复盘页的一次性聚合。任何异常都不抛给调用方，由 app 层兜底成降级结构。"""
+    d0 = date or _data_date()
+    rec = daily_record(d0)
+    live = False
+    if rec is None:
+        # 收盘后且日线已就绪 → 补固化（单飞，重复调用幂等）；否则盘中实时
+        if _after_close() and _is_trading_day(__import__("datetime").date.today()):
+            if _bars_ready(d0):
+                try:
+                    rec = capture()
+                except Exception as e:
+                    print(f"[review] 即时固化失败（退回实时/缓存）：{e}")
+        if rec is None and not _after_close():
+            # 盘中没有固化记录：现算一份实时数据（不落库），别拿昨天的缓存
+            # 冒充「今日」——那样每个数字都差一天。
+            live_data = build()
+            if live_data.get("ok"):
+                rec = {"date": d0, "data": live_data, "ai": None,
+                       "at": int(time.time()), "_live": True}
+                live = True
+    if rec is None:
+        rec = latest_cached()
+        if rec is None:
+            return {"ok": False, "degraded": True, "date": d0,
+                    "status": _status_of(None, d0,
+                                         reason="收盘数据仍在同步（日线约 15:33 落库），请稍后重试"),
+                    "message": "当日复盘尚未生成，也没有可用的历史缓存。",
+                    "missing": ["当日报告"]}
+    data = rec.get("data") or {}
+    is_today = (rec.get("date") == d0)
+    bb = _bb_map()
+    temp = _temp_of(rec, bb)
+    band = _band_of_score(temp.get("value"))
+    # 自愈：存档时温度快照还没落库（16:45 才写），这里读到真值就顺手回写，
+    # 免得页面永远显示「待固化」——但不改任何存档业务数字。
+    if temp.get("value") is not None and not live:
+        old = (rec.get("derived") or {}).get("temp") or {}
+        if old.get("value") != temp.get("value"):
+            try:
+                _persist_derived(rec)
+                lst = _load_daily()
+                for i, x in enumerate(lst):
+                    if x.get("date") == rec.get("date"):
+                        lst[i] = rec
+                        break
+                _save_daily(lst)
+            except Exception as e:
+                print(f"[review] 温度回写失败（不影响展示）：{e}")
+    latest = _latest_temp(bb)
+    temp_out = {
+        "value": temp.get("value"),
+        "band": (band or {}).get("name") or temp.get("band"),
+        "source": temp.get("source"),
+        "estimated": False,
+        "status": "ok" if temp.get("value") is not None else "pending",
+        "message": None if temp.get("value") is not None else
+                   "当日温度快照待固化（牛熊温度每日 16:45 后落库，取决于上游数据日）",
+        "reason": temp.get("reason"),
+        "latest": latest,
+        "pos_model": (band or {}).get("pos_text"),
+    }
+    pos = _pos_payload(rec, band)
+    prev = _prev_rec(rec.get("date") or d0)
+    prev_data = (prev or {}).get("data") or {}
+    compare = {"date": (prev or {}).get("date"), "metrics": _metric_rows(data, prev_data),
+               "sectors": _sector_changes(data, prev_data),
+               "ladder": _ladder_changes(data, prev_data)}
+    ai = rec.get("ai") or {}
+    data_with_ai = dict(data)
+    data_with_ai["_ai"] = ai
+    watch = _watch_conditions(data_with_ai, prev_data, pos)
+    status = _status_of(rec, d0, live=live, stale=not is_today,
+                        reason=(f"当日报告尚未生成，展示 {rec.get('date')} 的上一份完整报告"
+                                if not is_today else ""))
+    # 生成窗口（已收盘但当日日线还没落库）：明确标「生成中」，页面据此自动轮询，
+    # 而不是让用户以为拿到的是今天的报告。
+    if not is_today and not live and _after_close() and not _bars_ready(d0):
+        status = dict(status, state="generating", label="生成中",
+                      note=(f"当日日线仍在同步（约 15:33 完成），先展示 {rec.get('date')} "
+                            f"的上一份完整报告，完成后自动刷新"))
+    return {
+        "ok": True, "date": rec.get("date"), "requested_date": d0,
+        "status": status,
+        "data": data,
+        "temp": temp_out,
+        "pos": pos,
+        "derived": {
+            "amount": _amt_yi(rec),
+            "up": (data.get("breadth") or {}).get("up"),
+            "down": (data.get("breadth") or {}).get("down"),
+            "flat": (data.get("breadth") or {}).get("flat"),
+            "up_limit": (data.get("breadth") or {}).get("up_limit"),
+            "down_limit": (data.get("breadth") or {}).get("down_limit"),
+            "max_height": (data.get("ladder") or {}).get("max_height"),
+            "rate": (data.get("ladder") or {}).get("rate"),
+            "phase": (data.get("ladder") or {}).get("phase"),
+        },
+        "prev": {"date": (prev or {}).get("date"),
+                 "indices": prev_data.get("indices") or [],
+                 "breadth": prev_data.get("breadth") or {},
+                 "ladder": {k: v for k, v in (prev_data.get("ladder") or {}).items() if k != "ladder"},
+                 "sectors": prev_data.get("sectors") or {},
+                 "ai_stage": ((prev or {}).get("ai") or {}).get("stage")},
+        "compare": compare,
+        "watch": watch,
+        "ai": {
+            "present": bool(ai),
+            "stage": ai.get("stage"),
+            "summary": ai.get("summary"),
+            "mainlines": ai.get("mainlines") or [],
+            "advice": ai.get("advice") or {},
+            "variables": ai.get("variables") or [],
+            "warnings": ai.get("warnings") or [],
+            "generated_at": ai.get("generated_at"),
+        },
+        "cycle_rule": _CYCLE_RULE_TEXT,
+    }

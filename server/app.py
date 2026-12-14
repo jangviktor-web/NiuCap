@@ -208,11 +208,22 @@ def startup():
             import review as _review
             _review.build()
             print("[review] 复盘预热完成")
+            # 2026-12-14 修复：旧实现每小时醒一次，落点约 :01。收盘阈值 15:05，
+            # 于是 15:01 那次判定「未收盘」→ 直接睡 3600s → 15:05-16:01 整整
+            # 56 分钟没有当日记录。这期间任何 /api/review 都会走到 capture() 的
+            # 崩溃分支（已修），页面只能看到 500。
+            # 现在：14:50-16:30 之间每 5 分钟检查一次，并等当日日线落库（15:33
+            # 之后）才固化；其余时段维持每小时，不额外烧上游。
             while True:
-                rec = _review.capture()
-                if rec:
-                    print(f"[review] 当日复盘已固化（含AI={bool(rec.get('ai'))}）")
-                time.sleep(3600)
+                try:
+                    rec = _review.capture()
+                    if rec:
+                        print(f"[review] 当日复盘已固化（含AI={bool(rec.get('ai'))}）")
+                except Exception as e:
+                    print(f"[review] 定时固化失败（下一轮再试，不影响页面）：{e}")
+                hhmm = time.strftime("%H:%M")
+                busy = "14:50" <= hhmm <= "16:30"
+                time.sleep(300 if busy else 3600)
         except Exception as e:
             print(f"[review] 预热/固化失败（不影响功能，用户访问时现算）：{e}")
 
@@ -3334,43 +3345,112 @@ def api_crowding():
 
 @app.get("/api/review")
 def api_review():
-    """复盘助手：收盘后读当日固化缓存（不重复现算）；盘中实时。"""
+    """复盘助手：收盘后读当日固化缓存（不重复现算）；盘中实时。
+
+    2026-12-14：这里曾因 review.capture() 在「传了 d 且当日无记录」时抛
+    TypeError 而 500（生成窗口期必现）。现在整段兜底：异常绝不冒成 500，
+    有缓存就回上一份并标 stale，没缓存就回结构化降级（HTTP 200）。
+    """
     import review
-    rec = review.daily_record()
-    if rec and rec.get("data") and review._frozen():
-        return dict(rec["data"], from_cache=True, cache_date=rec["date"])
-    d = review.build()
-    if d.get("ok") and review._after_close():
-        review.capture(d)               # 收盘后首次访问即固化当日
-    return d
+    try:
+        rec = review.daily_record()
+        if rec and rec.get("data") and review._frozen():
+            at = rec.get("at")
+            return dict(rec["data"], from_cache=True, cache_date=rec["date"],
+                        generated_at=(datetime.fromtimestamp(at).strftime("%Y-%m-%d %H:%M:%S")
+                                      if at else None),
+                        status="cached")
+        d = review.build()
+        # 只有「收盘后 + 当日日线已落库」才固化；否则会把上一交易日的宽度
+        # 挂到今天的日期上（15:05-15:33 的窗口）。
+        if d.get("ok") and review._after_close() and review._bars_ready():
+            try:
+                review.capture(d)
+            except Exception as e:
+                print(f"[review] 固化失败（照常返回实时数据）：{e}")
+        return d
+    except Exception as e:
+        import traceback
+        traceback.print_exc()
+        rec = review.latest_cached()
+        if rec and rec.get("data"):
+            return dict(rec["data"], ok=True, from_cache=True, cache_date=rec["date"],
+                        stale=True, status="stale",
+                        stale_reason=f"生成失败，展示 {rec.get('date')} 的上一份完整报告：{e}")
+        return JSONResponse(
+            {"ok": False, "degraded": True, "status": "degraded", "missing": [],
+             "error": "复盘数据暂不可用", "detail": str(e),
+             "hint": "上游数据未就绪或生成失败，稍后重试；历史报告仍可在「复盘历史」查看"},
+            status_code=200)
+
+
+@app.get("/api/review/day")
+def api_review_day(date: str = Query(None)):
+    """每日复盘页聚合：状态/温度/仓位/指标 delta/对比/明日条件，一次拉齐。
+    同样绝不 500：失败时有缓存给缓存（stale），无缓存给结构化降级。"""
+    import review
+    try:
+        return review.day_view(date)
+    except Exception as e:
+        import traceback
+        traceback.print_exc()
+        try:
+            rec = review.latest_cached()
+            if rec and rec.get("data"):
+                return {"ok": True, "degraded": True, "date": rec.get("date"),
+                        "status": {"state": "stale", "label": "缓存（生成失败）",
+                                   "cache_date": rec.get("date"), "stale": True,
+                                   "generated_at": None,
+                                   "note": f"当日视图生成失败，展示上一份完整报告：{e}"},
+                        "data": rec["data"],
+                        "temp": {"value": None, "status": "pending",
+                                 "message": "生成失败，温度暂不可用", "latest": None},
+                        "pos": {"source": "none", "label": "仓位", "text": None,
+                                "note": "生成失败"},
+                        "compare": {"metrics": [], "sectors": {}, "ladder": {}},
+                        "watch": {"thresholds": [], "ai_vars": [], "disclaimer": ""},
+                        "ai": {"present": bool(rec.get("ai"))}}
+        except Exception:
+            traceback.print_exc()
+        return JSONResponse(
+            {"ok": False, "degraded": True, "status": "degraded", "date": date,
+             "status_detail": {"state": "degraded", "label": "数据不可用", "stale": True,
+                               "note": str(e)},
+             "message": "复盘数据暂不可用", "detail": str(e), "missing": []},
+            status_code=200)
 
 
 @app.get("/api/review/analyze")
 def api_review_analyze():
     """AI 复盘解读：当日已固化直接回缓存；收盘后新算的写回当日记录。"""
     import review
-    rec = review.daily_record()
-    if rec and rec.get("ai"):
-        # 固化记录里的 warnings 是生成当天的结论；牛熊档位每天都在变，读的时候
-        # 按当天数据重算一次，避免「昨天没矛盾、今天矛盾」却一直显示旧结论。
-        # 只用记录自带的数据 + 已预热的行情缓存，绝不在这里触发一次全量拉取。
-        ai = dict(rec["ai"], cached=True)
-        try:
-            w = review._consistency_warnings(ai, rec.get("data") or {})
-            if w:
-                ai["warnings"] = w
-            else:
-                ai.pop("warnings", None)
-        except Exception as e:
-            print(f"[review] 缓存复盘一致性校验失败（忽略）：{e}")
-        return ai
-    d = review.build()
-    if not d.get("ok"):
-        return {"ok": False, "reason": "复盘数据不可用，无法生成解读"}
-    r = review.analyze(d)
-    if r.get("ok") and review._after_close():
-        review.capture(d, ai=r)         # 固化到当日记录，明天之前不再重算
-    return r
+    try:
+        rec = review.daily_record()
+        if rec and rec.get("ai"):
+            # 固化记录里的 warnings 是生成当天的结论；牛熊档位每天都在变，读的时候
+            # 按当天数据重算一次，避免「昨天没矛盾、今天矛盾」却一直显示旧结论。
+            # 只用记录自带的数据 + 已预热的行情缓存，绝不在这里触发一次全量拉取。
+            ai = dict(rec["ai"], cached=True)
+            try:
+                w = review._consistency_warnings(ai, rec.get("data") or {})
+                if w:
+                    ai["warnings"] = w
+                else:
+                    ai.pop("warnings", None)
+            except Exception as e:
+                print(f"[review] 缓存复盘一致性校验失败（忽略）：{e}")
+            return ai
+        d = review.build()
+        if not d.get("ok"):
+            return {"ok": False, "reason": "复盘数据不可用，无法生成解读"}
+        r = review.analyze(d)
+        if r.get("ok") and review._after_close() and review._bars_ready():
+            review.capture(d, ai=r)     # 固化到当日记录，明天之前不再重算
+        return r
+    except Exception as e:
+        import traceback
+        traceback.print_exc()
+        return {"ok": False, "reason": f"AI 解读生成失败：{e}"}
 
 
 @app.get("/api/review/history")
