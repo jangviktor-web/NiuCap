@@ -3363,11 +3363,39 @@ def api_review():
         d = review.build()
         # 只有「收盘后 + 当日日线已落库」才固化；否则会把上一交易日的宽度
         # 挂到今天的日期上（15:05-15:33 的窗口）。
-        if d.get("ok") and review._after_close() and review._bars_ready():
-            try:
-                review.capture(d)
-            except Exception as e:
-                print(f"[review] 固化失败（照常返回实时数据）：{e}")
+        if d.get("ok") and review._after_close():
+            if review._bars_ready():
+                if not review.daily_record():
+                    try:
+                        review.capture(d)
+                    except Exception as e:
+                        print(f"[review] 固化失败（回退上一份完整缓存）：{e}")
+                        prev = review.latest_cached()
+                        if prev and prev.get("data"):
+                            return dict(prev["data"], ok=True, from_cache=True,
+                                        cache_date=prev["date"], stale=True,
+                                        status="stale",
+                                        stale_reason=(f"当日固化失败，展示 {prev['date']} "
+                                                      f"的上一份完整报告：{e}"))
+                rec2 = review.daily_record()
+                if rec2 and rec2.get("data") and review._frozen():
+                    at = rec2.get("at")
+                    return dict(rec2["data"], from_cache=True, cache_date=rec2["date"],
+                                generated_at=(datetime.fromtimestamp(at).strftime("%Y-%m-%d %H:%M:%S")
+                                              if at else None),
+                                status="cached")
+            else:
+                # 生成/同步窗口：不阻塞重算、更不抛 500；有上一份完整缓存就回缓存并
+                # 标 generating/stale，前端据此提示「生成中」并自动刷新。
+                prev = review.latest_cached()
+                if prev and prev.get("data"):
+                    return dict(prev["data"], ok=True, from_cache=True,
+                                cache_date=prev["date"], stale=True, status="generating",
+                                stale_reason=(f"当日日线仍在同步（约 15:33 完成）或报告正在生成，"
+                                              f"先展示 {prev['date']} 的上一份完整报告"))
+        if d.get("ok") and review._after_close() and review.is_generating():
+            return dict(d, status="generating", stale=True,
+                        stale_reason="报告正在生成，先展示当前快照")
         return d
     except Exception as e:
         import traceback
@@ -3476,7 +3504,11 @@ def api_review_history(n: int = Query(10, ge=1, le=120), date: str = Query(None)
             print(f"[review] 重算 {date} 失败：{e}")
             rc = {}
         # 派生值按整段样本算（分位/分段需要前后邻居），再挑出这一天
-        one = next((x for x in review.derive_all(120) if x.get("date") == date), None)
+        try:
+            one = next((x for x in review.derive_all(120) if x.get("date") == date), None)
+        except Exception as e:
+            print(f"[review] 派生 {date} 失败（详情照常返回）：{e}")
+            one = None
         try:
             sim = review.similar_days(date, 3)
         except Exception as e:

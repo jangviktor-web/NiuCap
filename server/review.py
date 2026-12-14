@@ -16,6 +16,7 @@
 """
 import json
 import os
+import re
 import threading
 import time
 from typing import Any, Dict, List, Optional
@@ -88,6 +89,14 @@ def _market_rows():
     return rows
 
 
+_LADDER_RULE_TEXT = (
+    "梯队纳入规则：以内置指数成分股池（约 3800 只）实时行情识别涨停"
+    "（ST 按 5% 限幅，其余主板 10%/双创 20%/北交所 30%，按涨幅排序取前 200 只）"
+    "后按连板天数分组；连板率 = 连板家数（2 板及以上）/ 梯队纳入数，"
+    "分母不是全市场涨停家数。"
+)
+
+
 def _ladder() -> Dict[str, Any]:
     """复用 /api/limitup 的缓存管线（ensure_cached 首跑 ~9s，之后走缓存）。"""
     try:
@@ -106,11 +115,19 @@ def _ladder() -> Dict[str, Any]:
         finally:
             conn.close()
         ldr = data.get("ladder") or {}
+        up_count = sum(len(v) for v in ldr.values())
+        n_lb = sum(len(v) for k, v in ldr.items() if k != "首板")
         return {
-            "up_count": sum(len(v) for v in ldr.values()),
+            "up_count": up_count,
             "rate": data.get("rate"), "max_height": data.get("max_height"),
+            "rate_num": n_lb, "rate_den": up_count,
+            "ladder_rule": _LADDER_RULE_TEXT,
             "phase": ph.get("phase"), "phase_ready": bool(ph.get("ready")),
-            "ladder": {k: {"count": len(v), "names": [x.get("name") for x in v][:6]}
+            "ladder": {k: {"count": len(v),
+                           "names": [x.get("name") for x in v][:6],
+                           "stocks": [{"name": x.get("name"), "code": x.get("code"),
+                                       "board_days": x.get("board_days")}
+                                      for x in v[:10]]}
                        for k, v in ldr.items()},
         }
     except Exception as e:
@@ -209,22 +226,88 @@ def _lhb(n: int = 5) -> List[Dict[str, Any]]:
         return []
 
 
-def _news(n: int = 6) -> List[Dict[str, Any]]:
-    """当日快讯（sector_verify 已有流，取头几条当复盘佐证）。"""
+def _news_norm(s: str) -> str:
+    """快讯归一化：去标点/空白/大小写，保留汉字字母数字。"""
+    return re.sub(r"[^\u4e00-\u9fa5A-Za-z0-9]", "", s or "").lower()
+
+
+def _news_similar(a: str, b: str):
+    """两条快讯是否在讲同一件事。
+
+    返回 (是否重复, 相似度)。用字符二元组：
+      - 包含关系直接判重（同一稿的标题/正文摘要）；
+      - 一字二元组 Jaccard ≥ 0.45，或较短文本被包含比例（containment）≥ 0.6 判重
+        （2026-12-14 实测：埃克森美孚 450 亿美元 LNG 两条不同措辞的稿件
+        jaccard=0.21、containment=0.64，可合并；其它不相关快讯 containment 多 <0.3）。
+    """
+    na, nb = _news_norm(a), _news_norm(b)
+    if not na or not nb:
+        return False, 0.0
+    if na in nb or nb in na:
+        return True, 1.0
+    if len(na) < 8 or len(nb) < 8:
+        return False, 0.0
+    ga = {na[i:i + 2] for i in range(len(na) - 1)}
+    gb = {nb[i:i + 2] for i in range(len(nb) - 1)}
+    if not ga or not gb:
+        return False, 0.0
+    inter = len(ga & gb)
+    jac = inter / len(ga | gb)
+    con = inter / min(len(ga), len(gb))
+    return (jac >= 0.45 or con >= 0.60), max(jac, con)
+
+
+def _news_item(text: str, tone: str, ts: Optional[int] = None) -> Dict[str, Any]:
+    """统一快讯对象：全文 + 时间戳 + 日期 + 时分（前端据此标时间、截断展开）。"""
+    ts = int(ts) if ts else None
+    date = time.strftime("%Y-%m-%d", time.localtime(ts)) if ts else None
+    hm = time.strftime("%H:%M", time.localtime(ts)) if ts else None
+    return {"text": (text or "").strip(), "tone": tone or "neutral",
+            "ts": ts, "date": date, "time": hm}
+
+
+def _news_dedup(items: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    out: List[Dict[str, Any]] = []
+    for it in items:
+        text = (it.get("text") or "").strip()
+        if not text:
+            continue
+        if any(_news_similar(text, o.get("text") or "")[0] for o in out):
+            continue
+        out.append(it)
+    return out
+
+
+def _news(n: int = 8) -> List[Dict[str, Any]]:
+    """当日快讯（sector_verify 已有流，取头几条当复盘佐证）。
+
+    2026-12-14：保留全文（不截 90 字，前端可展开）、带 pub_ts/date/time，
+    语义去重（不同媒体对同一事件的两条稿只留一条）。
+    """
     try:
         import sector_verify as sv
-        out = []
+        out: List[Dict[str, Any]] = []
         for it in (sv._load_news(24) or []):
             c = (it.get("content") or "").strip()
-            if not c or c[:60] in {o["text"][:60] for o in out}:
+            if not c:
                 continue
             tone = (it.get("sentiment") or {}).get("tone", "neutral")
-            out.append({"text": c[:90], "tone": tone})
+            cand = _news_item(c, tone, it.get("pub_ts"))
+            if any(_news_similar(c, o["text"])[0] for o in out):
+                continue
+            out.append(cand)
             if len(out) >= n:
                 break
         return out
     except Exception:
         return []
+
+
+def _overseas_at() -> Optional[str]:
+    at = overseas_cache.get("at")
+    if not at or (overseas_cache.get("data") is None):
+        return None
+    return time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(at))
 
 
 def _f(x) -> Optional[float]:
@@ -248,6 +331,8 @@ def build() -> Dict[str, Any]:
     return {"ok": ok, "generated_at": time.strftime("%Y-%m-%d %H:%M:%S"),
             "indices": idx, "breadth": br, "ladder": ld,
             "sectors": sec, "overseas": ov,
+            "overseas_at": _overseas_at() or time.strftime("%Y-%m-%d %H:%M:%S"),
+            "overseas_note": "新浪财经外盘报价：美股三大指/亚太/A50期货/原油/黄金/美元指数（美元指数源仅最新价无涨跌）",
             "funds": fd, "lhb": lb, "news": nw,
             "missing": [k for k, v in (("指数", idx), ("涨跌分布", br),
                                        ("涨停梯队", ld if "error" not in ld else None),
@@ -331,11 +416,13 @@ def _ai_prompt(d: Dict[str, Any], news_lines: List[str]) -> str:
         L.extend("  - " + n for n in news_lines)
     L.extend(_prev_snapshot())
     L.append("\n基于以上数据写当日复盘，学下面这套模板文风："
-             "①量价结构命名（如《放量反包》《缩量分化》《放量杀跌》）；"
+             "①量价结构命名（如《放量反包》《缩量分化》《普涨修复》），"
+             "但「放量/缩量」必须与两市成交额环比方向一致：成交额较前一日减少只能写缩量，"
+             "增加只能写放量，同一段不要同时出现放量与缩量；"
              "②与前一日对比（涨停较昨日暴增/锐减、量能较昨日放大/缩量，基于对比数据，没有对比数据就不写）；"
              "③主线给逻辑归因（优先用当日快讯当催化线索，快讯里没有的催化宁可不写，不要编）。"
              "不预测涨跌、不荐股。只输出 JSON 块，不要额外文字，schema：\n"
-             '{"stage":"情绪定位一句话≤20字（如：放量普涨反包·情绪修复·双主线共振）",'
+             '{"stage":"情绪定位一句话≤20字（如：缩量普涨·情绪修复·双主线共振）",'
              '"summary":"一段话总评≤150字：指数与量价结构命名+涨跌分布与前日对比+资金与主线结构",'
              '"mainlines":[{"name":"主线名≤16字","note":"≤70字：涨幅/龙头/资金/逻辑归因"}]（2-3条，按资金强度排序），'
              '"advice":{"position":"仓位建议≤60字，须给区间和依据",'
@@ -390,14 +477,141 @@ def _band_if_cached():
         return None
 
 
+_POS_RULING = "AI 建议仓位为主口径，模型参考仓位仅作参考"
+
+
+def _volume_delta_info(d: Dict[str, Any],
+                       prev_data: Optional[Dict[str, Any]] = None) -> Optional[Dict[str, Any]]:
+    """成交额环比方向（用于拦截 AI 的量能措辞矛盾）。
+
+    优先取 breadth 里 vendor 给的 turnover_yi / turnover_delta_yi（12-14 起）；
+    老存档没有这两个字段时，用当日档与上一存档档的两市成交额差兜底。
+    """
+    br = d.get("breadth") or {}
+    delta = _f(br.get("turnover_delta_yi"))
+    turn = _f(br.get("turnover_yi"))
+    basis = "breadth"
+    if delta is None and prev_data:
+        cur_amt = _amt_yi({"data": d})
+        prev_amt = _amt_yi({"data": prev_data})
+        if cur_amt is not None and prev_amt is not None:
+            delta = round(cur_amt - prev_amt, 2)
+            turn = cur_amt
+            basis = "archive_amount"
+    if delta is None:
+        return None
+    if turn is None:
+        turn = _amt_yi({"data": d})
+    prev_amt = (turn - delta) if (turn is not None) else None
+    pct = round(delta / prev_amt * 100, 2) if prev_amt else None
+    direction = 1 if delta > 0 else (-1 if delta < 0 else 0)
+    significant = bool(abs(delta) >= 100 or (turn and abs(delta) / turn >= 0.01))
+    return {"delta": round(float(delta), 2), "pct": pct, "amount": turn,
+            "prev_amount": prev_amt, "direction": direction,
+            "significant": significant, "basis": basis}
+
+
+def _volume_conflict_in(text: Optional[str],
+                        info: Optional[Dict[str, Any]]) -> List[str]:
+    """返回文本与成交额方向冲突的类型列表：both / wrong_up / wrong_down。"""
+    if not text or not info or not info.get("significant") or not info.get("direction"):
+        return []
+    says_up = ("放量" in text) or ("放大" in text)
+    says_down = ("缩量" in text) or ("萎缩" in text) or ("缩小" in text)
+    out: List[str] = []
+    if says_up and says_down:
+        out.append("both")
+    if info["direction"] < 0 and says_up:
+        out.append("wrong_up")
+    if info["direction"] > 0 and says_down:
+        out.append("wrong_down")
+    return out
+
+
+def _rewrite_volume_text(text: Optional[str], info: Optional[Dict[str, Any]]) -> Optional[str]:
+    """按成交额真实方向改写量能措辞（只改「放量/缩量」类词，不动其它内容）。"""
+    if not text or not info or not info.get("direction"):
+        return text
+    if info["direction"] < 0:
+        pairs = (("放量", "缩量"), ("放大", "缩小"))
+    else:
+        pairs = (("缩量", "放量"), ("萎缩", "放大"), ("缩小", "放大"))
+    out = text
+    for a, b in pairs:
+        out = out.replace(a, b)
+    return out
+
+
+def _data_stage_title(d: Dict[str, Any], info: Optional[Dict[str, Any]]) -> str:
+    """数据归纳标题兜底：量价词 + 涨跌结构 + 上游情绪（≤20 字）。"""
+    br = d.get("breadth") or {}
+    up, dn = br.get("up") or 0, br.get("down") or 0
+    tot = up + dn
+    ratio = (up / tot) if tot else 0
+    if ratio >= 0.6:
+        move = "普涨"
+    elif ratio <= 0.4:
+        move = "普跌"
+    else:
+        move = "分化"
+    vol = ""
+    if info and info.get("significant") and info.get("direction"):
+        vol = "缩量" if info["direction"] < 0 else "放量"
+    ph = ((d.get("ladder") or {}).get("phase"))
+    ph_cn = {"ice": "冰点", "ignite": "启动", "rally": "主升",
+             "climax": "高潮", "ebb": "退潮", "repair": "修复"}.get(ph or "", "")
+    title = f"{vol}{move}"
+    if ph_cn:
+        title += f"·{ph_cn}"
+    title += "·数据归纳"
+    return title[:20]
+
+
+def _volume_guard_ai(out: Dict[str, Any], d: Dict[str, Any],
+                     prev_data: Optional[Dict[str, Any]] = None) -> Optional[Dict[str, Any]]:
+    """生成后量能矛盾拦截（2026-12-14 新增）。
+
+    校验 stage/summary 里的放量/缩量与成交额环比方向；矛盾时直接改写措辞，
+    若改写后仍矛盾则把标题降级为数据归纳标题。不再依赖一致性提示兜底。
+    返回执行的检查信息（供审计/测试），没有成交额数据时返回 None。
+    """
+    info = _volume_delta_info(d, prev_data)
+    if not info:
+        return None
+    rewritten = False
+    stage0, summary0 = out.get("stage"), out.get("summary")
+    if _volume_conflict_in(stage0, info):
+        out["stage"] = _rewrite_volume_text(stage0, info)
+        rewritten = True
+    if _volume_conflict_in(summary0, info):
+        out["summary"] = _rewrite_volume_text(summary0, info)
+        rewritten = True
+    # 改写后仍冲突（理论少见）：标题降级为数据归纳；summary 冲突则按方向置空量能词
+    if _volume_conflict_in(out.get("stage"), info):
+        out["stage"] = _data_stage_title(d, info)
+        rewritten = True
+    if _volume_conflict_in(out.get("summary"), info):
+        out["summary"] = _rewrite_volume_text(out.get("summary"), info)
+        if _volume_conflict_in(out.get("summary"), info):
+            out["summary"] = (out.get("summary") or "").replace("放量", "").replace("缩量", "")
+    # 兼容字段同步
+    if out.get("takeaway") == summary0 and out.get("summary") != summary0:
+        out["takeaway"] = out.get("summary")
+    chk = {"delta": info["delta"], "pct": info["pct"],
+           "direction": info["direction"], "rewritten": rewritten,
+           "stage_before": stage0, "stage_after": out.get("stage")}
+    out["volume_check"] = chk
+    return chk
+
+
 def _consistency_warnings(out: Dict[str, Any], d: Dict[str, Any]) -> List[str]:
-    """AI 复盘生成后的数字一致性校验（P0-4②）。
+    """AI 复盘生成后的数字一致性校验（P0-4②，2026-12-14 口径统一）。
 
     只做两件事，都可核对：
-      1) 仓位建议与「牛熊速查」六档区间比对，偏离超过 5 个百分点就标注；
+      1) 仓位建议与模型参考仓位（牛熊六档）比对，偏离时按全站统一裁决提示：
+         「AI 建议仓位为主口径，模型参考仓位仅作参考」；
       2) 量能方向与两市成交额环比比对；同段同时出现「放量」「缩量」也算矛盾。
-    不重写 AI 正文（那是另一套成本与不确定性），而是在建议上方给出黄色提示，
-    并明确「以结构化数据为准」。
+    新生成的文案已在 analyze() 里做量能拦截改写；这里保留给历史存档读取时复核。
     """
     warns: List[str] = []
     br = d.get("breadth") or {}
@@ -412,18 +626,18 @@ def _consistency_warnings(out: Dict[str, Any], d: Dict[str, Any]) -> List[str]:
         blo, bhi = float(band.get("pos_lo") or 0), float(band.get("pos_hi") or 0)
         if hi < blo - 0.05 or lo > bhi + 0.05:
             warns.append(
-                "仓位建议 %d%%~%d%% 与牛熊速查档位「%s」不一致，以牛熊速查档位为准。"
-                % (round(lo * 100), round(hi * 100), band.get("pos_text") or "—"))
+                "AI 建议仓位 %d%%~%d%% 与模型参考仓位「%s」（牛熊档位）不一致；%s。"
+                % (round(lo * 100), round(hi * 100), band.get("pos_text") or "—", _POS_RULING))
         else:
             # 区间只是「擦边」重叠（如 5–7 成 vs 30%~50% 只共享 50% 这一个点）时
             # 上面那条不报，但两处给用户的感觉仍是两套建议。用中枢差再兜一层。
             mid_d = abs((lo + hi) / 2 - (blo + bhi) / 2)
             if mid_d >= 0.15:
                 warns.append(
-                    "仓位建议 %d%%~%d%%（中枢 %d%%）与牛熊速查档位「%s」（中枢 %d%%）中枢相差 %d 个百分点，"
-                    "两处口径不一致，建议以牛熊速查档位为准。"
+                    "AI 建议仓位 %d%%~%d%%（中枢 %d%%）与模型参考仓位「%s」（中枢 %d%%）中枢相差 %d 个百分点；%s。"
                     % (round(lo * 100), round(hi * 100), round((lo + hi) * 50),
-                       band.get("pos_text") or "—", round((blo + bhi) * 50), round(mid_d * 100)))
+                       band.get("pos_text") or "—", round((blo + bhi) * 50), round(mid_d * 100),
+                       _POS_RULING))
     delta = br.get("turnover_delta_yi")
     turn = br.get("turnover_yi")
     text = " ".join([str(out.get("stage") or ""), str(out.get("summary") or "")])
@@ -507,6 +721,13 @@ def analyze(d: Dict[str, Any]) -> Dict[str, Any]:
                "takeaway": summary, "risk": advice.get("risk"),
                "watch": [x["name"] for x in var][:2] if var else [],
                "generated_at": time.strftime("%Y-%m-%d %H:%M:%S")}
+        # 2026-12-14：量能矛盾拦截必须发生在落库/展示之前（改写或降级标题），
+        # 不能靠 warnings 兜底。
+        try:
+            prev = _prev_rec(_data_date())
+            _volume_guard_ai(out, d, (prev or {}).get("data"))
+        except Exception as e:
+            print(f"[review] 量能矛盾拦截失败（忽略）：{e}")
         # P0-4②：数字一致性校验（仓位 / 量能方向），结果给前端显示黄色提示
         try:
             w = _consistency_warnings(out, d)
@@ -537,6 +758,7 @@ _CAPTURE_AFTER = "15:05"          # 收盘 15:00 留 5 分钟给数据收尾
 # 确认当日日线真的落库了（见 _bars_ready）。
 _BARS_READY_AFTER = "15:40"
 _CAP_LOCK = threading.RLock()
+_CAP_BUSY = threading.Lock()
 
 
 def _today() -> str:
@@ -662,8 +884,20 @@ def capture(d: Optional[Dict[str, Any]] = None, ai: Optional[Dict[str, Any]] = N
             return None
     # 单飞：预热线程与用户请求可能同时进来，重复 capture 会 append 重复行
     # （历史里曾出现过同日两条）。锁的粒度是整段固化，内部没有再次进 capture 的路径。
-    with _CAP_LOCK:
-        return _capture_locked(d, ai, force, today)
+    # 2026-12-14：再加一把非阻塞状态锁，让并发请求在生成期直接回落上一份完整缓存
+    # 并标「生成中」，而不是排队等或重复进入固化。
+    if not _CAP_BUSY.acquire(blocking=False):
+        return None
+    try:
+        with _CAP_LOCK:
+            return _capture_locked(d, ai, force, today)
+    finally:
+        _CAP_BUSY.release()
+
+
+def is_generating() -> bool:
+    """当前是否有固化/重建在进行（供接口在生成窗口标注 stale/生成中）。"""
+    return _CAP_BUSY.locked()
 
 
 def _capture_locked(d: Optional[Dict[str, Any]], ai: Optional[Dict[str, Any]],
@@ -862,6 +1096,15 @@ def recompute_breadth(dates: List[str]) -> Dict[str, Dict[str, Any]]:
                         if v.get(k) is not None:
                             base[k] = v[k]
                     base["vendor"] = True
+                if base:
+                    # 2026-12-14：total 必须与展示的三家数同口径同口径。
+                    # 本地日线样本 5559 只（缺 23 只停牌/无昨收），供应商修订后的
+                    # 涨+跌+平=5582；旧实现只覆盖五项家数没重算 total，出现
+                    # total=5559 与三家数和 5582 打架。这里统一重算，另保留样本行数。
+                    base["sample_total"] = base.get("total")
+                    total = sum(int(base.get(k) or 0) for k in ("up", "down", "flat"))
+                    if total:
+                        base["total"] = total
                 _RECOMP_CACHE[d] = base
         except Exception as e:                  # noqa: BLE001
             print(f"[review] 历史口径重算失败（不影响存档展示）：{type(e).__name__}: {e}")
@@ -1037,6 +1280,221 @@ def _bb_map() -> Dict[str, Dict[str, Any]]:
         return {}
 
 
+_LADDER_CACHE_PATH = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                                   "data", "limitup_ladder.json")
+
+
+def _cached_ladder_boards(date: str) -> Dict[str, int]:
+    """从 limitup_ladder.json 取指定日期的 股票名→连板天数（仅当日缓存命中时可用）。"""
+    try:
+        with open(_LADDER_CACHE_PATH, encoding="utf-8") as f:
+            obj = json.load(f) or {}
+        if obj.get("date") != date:
+            return {}
+        data = obj.get("data") if isinstance(obj.get("data"), dict) else obj
+        out: Dict[str, int] = {}
+        for _, arr in ((data.get("ladder") or {}).items()):
+            for x in (arr or []):
+                if isinstance(x, dict) and x.get("name") and x.get("board_days") is not None:
+                    out[x["name"]] = int(x["board_days"])
+        return out
+    except Exception:
+        return {}
+
+
+def _tier_stocks_for(rec: Dict[str, Any], tier: str, v: Dict[str, Any],
+                     cnt: Optional[int], max_height: Optional[int]) -> List[Dict[str, Any]]:
+    """梯队内个股（含精确连板数）：新存档直接带 stocks；老存档用当日梯队缓存回填。"""
+    stocks = v.get("stocks") if isinstance(v, dict) else None
+    if isinstance(stocks, list) and stocks:
+        return [{"name": x.get("name"), "board_days": x.get("board_days"),
+                 "code": x.get("code")} for x in stocks if isinstance(x, dict) and x.get("name")]
+    names = list((v.get("names") if isinstance(v, dict) else v) or [])
+    boards = _cached_ladder_boards(rec.get("date") or "")
+    out: List[Dict[str, Any]] = []
+    for nm in names:
+        if not nm:
+            continue
+        bd = boards.get(nm)
+        if bd is None:
+            if tier == "首板":
+                bd = 1
+            elif tier == "2连板":
+                bd = 2
+            elif tier == "3连板":
+                bd = 3
+            elif tier == "4+连板" and cnt == 1 and max_height:
+                bd = int(max_height)
+        out.append({"name": nm, "board_days": bd})
+    return out
+
+
+def _ladder_meta(rec: Dict[str, Any]) -> Dict[str, Any]:
+    """连板率真实分母、梯队纳入规则、纳入数 vs 全市场涨停家数差额、逐只精确板数。"""
+    data = rec.get("data") or {}
+    ld = _ld(rec)
+    br = _br(rec)
+    tiers = ld.get("ladder") or {}
+    counts: Dict[str, int] = {}
+    for k, v in tiers.items():
+        if isinstance(v, dict):
+            counts[k] = int(v.get("count") or len(v.get("names") or []) or 0)
+        else:
+            counts[k] = len(v or [])
+    up_count = ld.get("up_count")
+    if up_count is None:
+        up_count = sum(counts.values())
+    up_count = int(up_count or 0)
+    num = ld.get("rate_num")
+    if num is None:
+        num = sum(c for k, c in counts.items() if k != "首板")
+    num = int(num or 0)
+    rate = ld.get("rate")
+    if rate is None and up_count:
+        rate = round(num / up_count, 3)
+    up_limit = br.get("up_limit")
+    gap = (int(up_limit) - up_count) if up_limit is not None and up_count else None
+    max_height = ld.get("max_height")
+    tier_stocks: Dict[str, List[Dict[str, Any]]] = {}
+    tier_names: Dict[str, List[str]] = {}
+    for k, v in tiers.items():
+        names = (v.get("names") if isinstance(v, dict) else list(v or [])) or []
+        # 老存档只存前 6 个名字；有 stocks 时优先用 stocks 的完整名单
+        st = _tier_stocks_for(rec, k, v if isinstance(v, dict) else {"names": names},
+                              counts.get(k), max_height)
+        tier_stocks[k] = st
+        tier_names[k] = [x.get("name") for x in st] or names
+    if gap is not None and gap != 0:
+        gap_note = (f"全市场涨停 {up_limit} 家（行情宽度口径）；梯队纳入 {up_count} 只，"
+                    f"差额 {gap} 只未纳入梯队（梯队只扫描内置指数成分股池约 3800 只，"
+                    f"池外股票/快照未覆盖；涨停超过 200 只时只取涨幅前 200 只）。"
+                    f"连板率 {round((rate or 0) * 100, 1)}% = {num}/{up_count}，分母用梯队纳入数，"
+                    f"不是涨停家数 {up_limit}。")
+    elif gap == 0:
+        gap_note = (f"全市场涨停 {up_limit} 家，梯队纳入 {up_count} 只，两者一致；"
+                    f"连板率 {round((rate or 0) * 100, 1)}% = {num}/{up_count}。")
+    else:
+        gap_note = (f"梯队纳入 {up_count} 只；连板率 {round((rate or 0) * 100, 1)}% = {num}/{up_count}"
+                    f"（分母为梯队纳入数）。")
+    return {
+        "rate": rate, "rate_num": num, "rate_den": up_count,
+        "up_count": up_count, "up_limit": up_limit, "gap": gap,
+        "max_height": max_height,
+        "rule": ld.get("ladder_rule") or _LADDER_RULE_TEXT,
+        "gap_note": gap_note,
+        "tier_names": tier_names, "tier_stocks": tier_stocks,
+    }
+
+
+def _ai_search_text(ai: Dict[str, Any]) -> str:
+    parts: List[str] = []
+    for k in ("stage", "summary", "takeaway", "risk"):
+        if ai.get(k):
+            parts.append(str(ai[k]))
+    for x in (ai.get("mainlines") or []):
+        if isinstance(x, dict):
+            parts.extend([str(x.get("name") or ""), str(x.get("note") or "")])
+    adv = ai.get("advice") or {}
+    if isinstance(adv, dict):
+        parts.extend(str(v) for v in adv.values() if v)
+    for x in (ai.get("variables") or []):
+        if isinstance(x, dict):
+            parts.extend([str(x.get("name") or ""), str(x.get("note") or "")])
+    return " ".join(p for p in parts if p)
+
+
+def _data_search_text(data: Dict[str, Any]) -> str:
+    parts: List[str] = []
+    sec = data.get("sectors") or {}
+    for side in ("top", "bottom"):
+        for x in (sec.get(side) or []):
+            if isinstance(x, dict):
+                parts.append(str(x.get("name") or ""))
+                parts.append(str(x.get("leader") or ""))
+    ld = data.get("ladder") or {}
+    for k, v in (ld.get("ladder") or {}).items():
+        parts.append(str(k))
+        if isinstance(v, dict):
+            parts.extend(str(x) for x in (v.get("names") or []))
+            for x in (v.get("stocks") or []):
+                if isinstance(x, dict) and x.get("name"):
+                    parts.append(str(x.get("name")))
+    return " ".join(p for p in parts if p)
+
+
+def _volume_flag(ai: Dict[str, Any], info: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+    """历史存档 AI 文案量能矛盾标记（只标记，不改原文）。"""
+    if not ai or not info:
+        return {"ai_volume_conflict": False, "ai_volume_note": None}
+    issues: List[str] = []
+    for k in ("stage", "summary", "takeaway"):
+        txt = ai.get(k)
+        if txt:
+            issues.extend(_volume_conflict_in(str(txt), info))
+    issues = list(dict.fromkeys(issues))
+    if not issues:
+        return {"ai_volume_conflict": False, "ai_volume_note": None}
+    if "wrong_up" in issues:
+        word = "放量/放大"
+    elif "wrong_down" in issues:
+        word = "缩量/萎缩"
+    else:
+        word = "放量与缩量"
+    pct = info.get("pct")
+    delta = info.get("delta")
+    pct_txt = f"{pct:+.2f}%" if pct is not None else "—"
+    note = (f"存档 AI 原文含「{word}」，但两市成交额较前日 {pct_txt}"
+            f"（{delta:+.0f} 亿），量能方向矛盾；存档原文不改，仅加 ? 标记")
+    return {"ai_volume_conflict": True, "ai_volume_note": note}
+
+
+def _news_for_view(items: List[Dict[str, Any]], rec: Dict[str, Any]) -> List[Dict[str, Any]]:
+    """每日页快讯展示层：老存档去重、补全文与时间戳（不改存档原字段）。"""
+    if not items:
+        return []
+    stream: List[Dict[str, Any]] = []
+    try:
+        import sector_verify as sv
+        stream = sv._load_news(72) or []
+    except Exception:
+        pass
+    out: List[Dict[str, Any]] = []
+    for it in items:
+        if not isinstance(it, dict):
+            continue
+        text = (it.get("text") or "").strip()
+        if not text:
+            continue
+        best = None
+        best_sim = 0.0
+        for s in stream:
+            sc = (s.get("content") or "").strip()
+            if not sc:
+                continue
+            dup, sim = _news_similar(text, sc)
+            if dup:
+                best, best_sim = s, max(sim, 1.0)
+                if len(sc) >= len(text):
+                    break
+            elif sim > best_sim:
+                best, best_sim = s, sim
+        use_text = text
+        ts = it.get("ts") or it.get("pub_ts")
+        if best is not None and (best_sim >= 0.6 or _news_norm(text) in _news_norm(best.get("content") or "")):
+            sc = (best.get("content") or "").strip()
+            if len(sc) > len(text):
+                use_text = sc
+            if not ts:
+                ts = best.get("pub_ts")
+        cand = _news_item(use_text, it.get("tone") or "neutral", ts)
+        if not cand.get("date"):
+            cand["date"] = rec.get("date")
+        if any(_news_similar(cand["text"], o["text"])[0] for o in out):
+            continue
+        out.append(cand)
+    return out
+
+
 def derive_all(n: int = 30) -> List[Dict[str, Any]]:
     """计算最近 n 天的派生指标（不写库）。返回倒序列表。"""
     recs = _all_recs()[-max(1, n):]
@@ -1050,6 +1508,10 @@ def derive_all(n: int = 30) -> List[Dict[str, Any]]:
         pos_txt = (band or {}).get("pos_text") if band else (temp.get("pos_text") if temp.get("estimated") else None)
         amt = _amt_yi(rec)
         sh = _mkt_index(rec)
+        ai = rec.get("ai") or {}
+        data = rec.get("data") or {}
+        vol_info = _volume_delta_info(data, (prev or {}).get("data"))
+        vol_flag = _volume_flag(ai, vol_info)
         out.append({
             "date": rec.get("date"),
             "at": rec.get("at"),
@@ -1065,11 +1527,20 @@ def derive_all(n: int = 30) -> List[Dict[str, Any]]:
                     "lo": (band or {}).get("pos_lo"), "hi": (band or {}).get("pos_hi"),
                     "light": (band or {}).get("light")},
             "ai_one": _ai_sentence(rec.get("ai") or {}),
+            "ai_pos": (((ai.get("advice") or {}).get("position") or "").strip() or None),
+            "ai_pos_short": _short_pos(((ai.get("advice") or {}).get("position") or "").strip() or None),
             "max_height": _ld(rec).get("max_height"),
             "rate": _ld(rec).get("rate"),
             "amount": amt,
             "sh_pct": (sh or {}).get("change_pct"),
             "sh_close": (sh or {}).get("price"),
+            # 搜索索引：AI 解读全文 + 题材名 + 龙头股名 + 梯队名（2026-12-14 补全）
+            "search_text": " ".join(x for x in (
+                rec.get("date"), _ai_search_text(ai), _data_search_text(data)) if x),
+            "ai_volume_conflict": vol_flag["ai_volume_conflict"],
+            "ai_volume_note": vol_flag["ai_volume_note"],
+            "delta_basis": "archive",
+            "delta_prev_date": (prev or {}).get("date"),
             "delta": {
                 "up": _delta(cur_br.get("up"), prev_br.get("up")),
                 "down": _delta(cur_br.get("down"), prev_br.get("down")),
@@ -1275,21 +1746,33 @@ def similar_days(date: str, k: int = 3) -> Dict[str, Any]:
 
 
 def snapshot_of(rec: Dict[str, Any]) -> Dict[str, Any]:
-    """当日题材榜 / 连板梯队快照（从存档 data 里取，固化时就在里面）。"""
+    """当日题材榜 / 连板梯队快照（从存档 data 里取，固化时就在里面）。
+
+    2026-12-14：补真实分母 rate_num/rate_den、逐只精确板数（4+连板拆开）、
+    梯队纳入规则与「梯队纳入数 vs 全市场涨停家数」差额说明。
+    """
     d = rec.get("data") or {}
     sec = d.get("sectors") or {}
     ld = d.get("ladder") or {}
+    lm = _ladder_meta(rec)
     tiers = []
     for name in ("首板", "2连板", "3连板", "4+连板"):
         v = (ld.get("ladder") or {}).get(name) or {}
         tiers.append({"name": name, "count": v.get("count") or 0,
-                      "names": v.get("names") or []})
+                      "names": v.get("names") or [],
+                      "stocks": lm["tier_stocks"].get(name) or []})
     return {"top": (sec.get("top") or [])[:6],
             "bottom": (sec.get("bottom") or [])[:4],
             "tiers": tiers,
             "max_height": ld.get("max_height"),
-            "rate": ld.get("rate"),
-            "up_count": ld.get("up_count")}
+            "rate": lm["rate"],
+            "rate_num": lm["rate_num"],
+            "rate_den": lm["rate_den"],
+            "up_count": lm["up_count"],
+            "up_limit": lm["up_limit"],
+            "gap": lm["gap"],
+            "ladder_rule": lm["rule"],
+            "gap_note": lm["gap_note"]}
 
 
 def hist_stats(items: List[Dict[str, Any]], window: int = 30) -> Dict[str, Any]:
@@ -1418,15 +1901,16 @@ def _pos_payload(rec: Dict[str, Any], band: Optional[Dict[str, Any]]) -> Dict[st
     if apos:
         return {"source": "ai", "label": "AI 建议仓位", "short": _short_pos(apos),
                 "text": apos, "date": rec.get("date"), "model": model,
-                "note": "AI 存档建议；与模型档位是两套口径，不能直接比较，页面只把 AI 这条当主口径。"}
+                "note": _POS_RULING + "。"}
     if model and model.get("text"):
         return {"source": "model", "label": "模型参考仓位", "short": model["text"],
                 "text": (f"牛熊温度档位换算：{model['text']}"
                          + (f"（{model['band']}）" if model.get("band") else "")),
                 "date": rec.get("date"), "model": model,
-                "note": "模型口径：牛熊温度分数映射的仓位区间，不是 AI 建议。"}
+                "note": "当前无 AI 建议仓位；" + _POS_RULING + "。"}
     return {"source": "none", "label": "仓位", "short": None, "text": None,
-            "date": None, "model": model, "note": "当日既无 AI 建议，也无模型档位。"}
+            "date": None, "model": model,
+            "note": "当日既无 AI 建议仓位，也无模型参考仓位。"}
 
 
 def _latest_temp(bb: Dict[str, Dict[str, Any]]) -> Optional[Dict[str, Any]]:
@@ -1463,6 +1947,7 @@ def _metric_rows(cur: Dict[str, Any], prev: Dict[str, Any]) -> List[Dict[str, An
         if extra:
             r.update(extra)
         rows.append(r)
+        return r
 
     for code, label in (("sh000001", "上证指数"), ("sz399001", "深证成指"), ("sz399006", "创业板指")):
         c, p = _idx_of(cur, code), _idx_of(prev, code)
@@ -1483,7 +1968,31 @@ def _metric_rows(cur: Dict[str, Any], prev: Dict[str, Any]) -> List[Dict[str, An
         "存档 · 连板梯队")
     rate_c = None if cl.get("rate") is None else round(float(cl["rate"]) * 100, 1)
     rate_p = None if pl.get("rate") is None else round(float(pl["rate"]) * 100, 1)
-    add("rate", "连板率", rate_c, rate_p, "%", 1, "存档 · 连板数/涨停数")
+
+    def _rate_parts(ladder_obj: Dict[str, Any], br_obj: Dict[str, Any]):
+        tiers = ladder_obj.get("ladder") or {}
+        den = ladder_obj.get("rate_den")
+        if den is None:
+            den = ladder_obj.get("up_count")
+        if den is None:
+            den = sum(int((v or {}).get("count") or 0) for v in tiers.values())
+        num = ladder_obj.get("rate_num")
+        if num is None:
+            num = sum(int((v or {}).get("count") or 0) for k, v in tiers.items() if k != "首板")
+        return int(num or 0), int(den or 0), br_obj.get("up_limit")
+
+    num_c, den_c, ul_c = _rate_parts(cl, cb)
+    num_p, den_p, ul_p = _rate_parts(pl, pb)
+    src = "存档 · 连板数 / 梯队纳入数"
+    if den_c:
+        src = f"存档 · {num_c}/{den_c}（梯队纳入数）"
+        if ul_c is not None and ul_c != den_c:
+            src += f" · 全市场涨停 {ul_c} 家另计"
+    rr = add("rate", "连板率", rate_c, rate_p, "%", 1, src,
+             {"is_pp": True, "delta_unit": "个百分点", "num": num_c, "den": den_c,
+              "prev_num": num_p, "prev_den": den_p, "up_limit": ul_c})
+    # 比率变化是「百分点」，不是相对增幅（28.6% vs 10.5% 不能写成 +172%）
+    rr["pct"] = None
     return rows
 
 
@@ -1618,6 +2127,9 @@ def day_view(date: Optional[str] = None) -> Dict[str, Any]:
                     "missing": ["当日报告"]}
     data = rec.get("data") or {}
     is_today = (rec.get("date") == d0)
+    # 展示层派生：快讯去重/补时间与全文（不改存档原字段）
+    data_out = dict(data)
+    data_out["news"] = _news_for_view(data.get("news") or [], rec)
     bb = _bb_map()
     temp = _temp_of(rec, bb)
     band = _band_of_score(temp.get("value"))
@@ -1656,24 +2168,57 @@ def day_view(date: Optional[str] = None) -> Dict[str, Any]:
                "sectors": _sector_changes(data, prev_data),
                "ladder": _ladder_changes(data, prev_data)}
     ai = rec.get("ai") or {}
-    data_with_ai = dict(data)
+    vol_flag = _volume_flag(ai, _volume_delta_info(data, prev_data))
+    ladder_meta = _ladder_meta(rec)
+    # 一致性提示按当前统一口径重算（老存档里存着的「以牛熊速查档位为准」不再直接透出）
+    def _norm_old_warnings(ws):
+        out_w = []
+        for w in ws or []:
+            t = str(w)
+            t = t.replace("以牛熊速查档位为准。", _POS_RULING + "。")
+            t = t.replace("两处口径不一致，建议以牛熊速查档位为准", "两处口径不一致，" + _POS_RULING)
+            t = t.replace("与牛熊速查档位", "与模型参考仓位（牛熊档位）")
+            if t.startswith("仓位建议"):
+                t = "AI " + t
+            out_w.append(t)
+        return out_w
+    try:
+        _w_new = _consistency_warnings(ai, data) if ai else []
+    except Exception:
+        _w_new = []
+    _w_old = _norm_old_warnings(ai.get("warnings"))
+    if _w_new:
+        if not any("仓位" in x for x in _w_new):
+            _w_new = [x for x in _w_old if "仓位" in x] + _w_new
+        ai_warnings = _w_new
+    else:
+        ai_warnings = _w_old
+    data_with_ai = dict(data_out)
     data_with_ai["_ai"] = ai
     watch = _watch_conditions(data_with_ai, prev_data, pos)
     status = _status_of(rec, d0, live=live, stale=not is_today,
                         reason=(f"当日报告尚未生成，展示 {rec.get('date')} 的上一份完整报告"
                                 if not is_today else ""))
-    # 生成窗口（已收盘但当日日线还没落库）：明确标「生成中」，页面据此自动轮询，
-    # 而不是让用户以为拿到的是今天的报告。
-    if not is_today and not live and _after_close() and not _bars_ready(d0):
+    # 生成窗口（已收盘但当日日线还没落库 / 固化正在跑）：明确标「生成中」，
+    # 页面据此自动轮询，而不是让用户以为拿到的是今天的报告，也不会冒 500。
+    if not is_today and not live and _after_close() and (not _bars_ready(d0) or is_generating()):
         status = dict(status, state="generating", label="生成中",
-                      note=(f"当日日线仍在同步（约 15:33 完成），先展示 {rec.get('date')} "
+                      note=(f"当日日线仍在同步或报告正在生成，先展示 {rec.get('date')} "
                             f"的上一份完整报告，完成后自动刷新"))
+    rec_at = rec.get("at")
+    ov_at = data.get("overseas_at") or (
+        time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(rec_at)) if rec_at else None)
     return {
         "ok": True, "date": rec.get("date"), "requested_date": d0,
         "status": status,
-        "data": data,
+        "data": data_out,
         "temp": temp_out,
         "pos": pos,
+        "ladder_meta": ladder_meta,
+        "overseas_at": ov_at,
+        "overseas_at_basis": ("取数时间" if data.get("overseas_at") else "存档固化时间"),
+        "overseas_note": data.get("overseas_note") or
+                         "新浪财经外盘报价：美股三大指/亚太/A50期货/原油/黄金/美元指数（美元指数源仅最新价无涨跌）",
         "derived": {
             "amount": _amt_yi(rec),
             "up": (data.get("breadth") or {}).get("up"),
@@ -1700,8 +2245,10 @@ def day_view(date: Optional[str] = None) -> Dict[str, Any]:
             "mainlines": ai.get("mainlines") or [],
             "advice": ai.get("advice") or {},
             "variables": ai.get("variables") or [],
-            "warnings": ai.get("warnings") or [],
+            "warnings": ai_warnings,
             "generated_at": ai.get("generated_at"),
+            "volume_conflict": vol_flag["ai_volume_conflict"],
+            "volume_note": vol_flag["ai_volume_note"],
         },
         "cycle_rule": _CYCLE_RULE_TEXT,
     }
