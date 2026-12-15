@@ -179,6 +179,7 @@ def compute_daily_series(conn, window_days: int = _WINDOW_DAYS) -> list[dict]:
             "ge5": int(ge5),
             "promo_rate": promo,
             "seal_rate": seal,
+            "up_limit": int(sealed),   # 当日涨停家数（含封板/炸板后回封），供宽度口径对照
         })
     # 收盘同步写了一半：最后一天只入库了零星个股（无任何涨停），聚合出来是一片 0。
     # 这不是「今天没有涨停」，而是「今天还没同步完」——若照原样返回，情绪周期会
@@ -373,12 +374,101 @@ def clear_cache(path: str = _CACHE_PATH_DEFAULT) -> dict:
 
 
 # ───────────────────────── 对外聚合 ─────────────────────────
+_LADDER_PATH_DEFAULT = "data/limitup_ladder.json"
+
+
+def override_last(rows: list[dict], ladder_obj: dict | None) -> tuple[list[dict], dict]:
+    """用当日涨停梯队（limitup_ladder.json，同花顺涨停池口径）覆盖序列最后一天。
+
+    2026-12-15 修复：阶段原先只吃 daily_bars 推导的连板梯队，而 daily_bars 收盘同步
+    滞后（第二天早上才齐），收盘后 17:40 阶段 still 停在昨天——「拿昨日梯队给今日
+    定阶段」。limitup 已是当日值时，直接以它为最后一天重算 EMA + 2 日确认。
+    只改「展示用的当日行」，不动历史行、不动阈值。
+    """
+    import datetime as _dt
+    if not isinstance(ladder_obj, dict):
+        return rows, {"date": "", "source": "none"}
+    ld = ladder_obj.get("data") if isinstance(ladder_obj.get("data"), dict) else ladder_obj
+    if not isinstance(ld, dict) or not ld.get("trading_day") or ld.get("fallback") or ld.get("ok") is False:
+        return rows, {"date": "", "source": "none"}
+    d = str(ld.get("date") or ladder_obj.get("date") or "")
+    if not d:
+        return rows, {"date": "", "source": "none"}
+    try:
+        max_h = int(ld.get("max_height") or 0)
+        tiers = ld.get("ladder") or {}
+        fb = int(len(tiers.get("首板") or []))
+        ge2 = sum(len(v or []) for k, v in tiers.items() if k != "首板")
+        ge3 = sum(len(v or []) for k, v in tiers.items()
+                  if (str(k)[0].isdigit() and int(str(k)[0]) >= 3))
+        ge5 = sum(len(v or []) for k, v in tiers.items()
+                  if (str(k)[0].isdigit() and int(str(k)[0]) >= 5))
+        ge2 = int(ld.get("ge2") or ge2)
+        promo = ld.get("rate")
+        if promo is None and fb + ge2 > 0:
+            promo = round(ge2 / (fb + ge2), 4)
+        sealed = len(ld.get("涨停") or [])
+        row = {
+            "date": d, "height": max_h, "first_board": fb,
+            "ge2": ge2, "ge3": ge3, "ge5": ge5, "promo_rate": promo,
+            "seal_rate": None, "up_limit": sealed, "src": "limitup",
+        }
+    except Exception as e:  # noqa: BLE001
+        logger.warning("market_phase override failed: %s", e)
+        return rows, {"date": "", "source": "none"}
+    base = [dict(r) for r in rows if r["date"] < d]
+    if rows and rows[-1]["date"] == d:
+        row["seal_rate"] = rows[-1].get("seal_rate")
+    out = base + [row]
+    classify_phase_series(out)
+    return out, {"date": d, "source": "limitup"}
+
+
+def _load_ladder(path: str = _LADDER_PATH_DEFAULT) -> dict | None:
+    p = path if os.path.isabs(path) else os.path.join(
+        os.path.dirname(os.path.dirname(os.path.abspath(__file__))), path)
+    try:
+        with open(p, "r", encoding="utf-8") as f:
+            return json.load(f)
+    except Exception:
+        return None
+
+
+def load_ladder_fresh(ladder_path: str = _LADDER_PATH_DEFAULT,
+                      today: datetime | None = None) -> dict | None:
+    """读 limitup_ladder.json；文件比 daily_bars 新（或同一天）才返回。
+
+    stale 判定：ladder.data.date 必须 >= 最近交易日（周末看周五），否则当没读到。
+    """
+    obj = _load_ladder(ladder_path)
+    if not isinstance(obj, dict):
+        return None
+    ld = obj.get("data") if isinstance(obj.get("data"), dict) else obj
+    d = str(ld.get("date") or obj.get("date") or "")[:10]
+    if not d:
+        return None
+    today = (today or datetime.now()).date()
+    for _ in range(10):
+        if today.weekday() < 5:
+            break
+        today -= timedelta(days=1)
+    if d < today.isoformat():
+        return None
+    return obj
+
+
 def get_phase_data(conn, cache_path: str = _CACHE_PATH_DEFAULT,
-                   history_days: int = 20) -> dict:
-    """市场情绪周期 + 主线，供 /api/market_phase 使用。"""
+                   history_days: int = 20, ladder_path: str = _LADDER_PATH_DEFAULT) -> dict:
+    """市场情绪周期 + 主线，供 /api/market_phase 使用。
+
+    阶段数据日期 = 当日涨停梯队（limitup，当天同花顺池）优先；不足时回落
+    daily_bars 推导（可能滞后一个交易日）—— as_of 与 phase_date_source 如实标注。
+    """
     rows = ensure_ready(conn, cache_path).get("rows") or []
     if not rows:
         return {"ready": False, "reason": "no_data"}
+    lazy = load_ladder_fresh(ladder_path) if ladder_path else None
+    rows, ov = override_last(rows, lazy)
     last = rows[-1]
     hist = rows[-history_days:] if history_days else rows
     ladder = {
@@ -389,13 +479,20 @@ def get_phase_data(conn, cache_path: str = _CACHE_PATH_DEFAULT,
         "ge5": last["ge5"],
         "promo_rate": last["promo_rate"],
         "seal_rate": last["seal_rate"],
+        "up_limit": last.get("up_limit"),
     }
+    src = "limitup" if last.get("src") == "limitup" else "daily_bars"
     return {
         "ready": True,
         "phase": last["phase"],
         "label": PHASE_LABELS.get(last["phase"], last["phase"]),
         "color": PHASE_COLORS.get(last["phase"], "#94a3b8"),
         "as_of": last["date"],
+        "phase_date": last["date"],
+        "phase_date_source": src,
+        "phase_date_note": (
+            "阶段按当日涨停梯队（limitup 同花顺涨停池）重算 EMA+2日确认" if src == "limitup"
+            else "阶段基于 daily_bars 推导，日线滞后时 as_of 会落后一个交易日"),
         "ladder": ladder,
         "history": [
             {"date": r["date"], "phase": r["phase"],

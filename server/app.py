@@ -259,6 +259,12 @@ def startup():
                 import national_team as _nt
                 if _nt.in_window():
                     if _nt.is_trading_day():
+                        try:
+                            import bullbear as _bb
+                            rr = _bb.run_once()
+                            print(f"[bullbear] 收盘后巡检：{rr.get('result')} · {rr.get('message')}")
+                        except Exception as _e:
+                            print(f"[bullbear] 收盘后巡检异常：{type(_e).__name__}: {_e}")
                         rec = _nt.refresh()
                         if rec:
                             print(f"[national_team] 已刷新：份额日期至 {rec['last_date']}，"
@@ -3136,6 +3142,16 @@ def api_market_phase():
         conn.close()
     if not data.get("ready"):
         return data
+    # 阶段数据日期显式标注；盘后当日宽度（breadth_vendor）一并带出作对照
+    data["phase_date"] = data.get("as_of")
+    try:
+        with open(os.path.join(store.DATA_DIR, "breadth_vendor.json"), encoding="utf-8") as _bf:
+            _bv = json.load(_bf) or {}
+        _bd = sorted(_bv.keys())[-1] if _bv else ""
+        if _bd and _bv.get(_bd):
+            data["breadth"] = {"date": _bd, **_bv[_bd]}
+    except Exception:
+        pass
     # ponytail: get_mainline 内部已兜底网络异常，这里不再吞异常——
     # 否则主线 bug 会静默变成 unavailable，难以定位（曾因权重字段名不匹配踩过）。
     # 与实时梯队同窗口：盘前/周末/节假日涨停池是上一交易日数据，不标「实时」。
@@ -3329,9 +3345,17 @@ def api_market_overview():
             f"温度画像的数据日期为 {ov.get('date')}（上游最近一次重算的日期），"
             f"今天的画像尚未生成。涨跌分布、成交额等为实时数据。"
         )
+    storage = bb.status()
+    ov = dict(ov)
+    ov["stale"] = bool(ov.get("stale") or storage.get("stale"))
+    ov["expected_date"] = storage.get("expected_date")
+    ov["storage"] = {"state": storage.get("state"), "last_date": storage.get("last_date"),
+                     "alert": storage.get("alert"), "note": storage.get("note")}
     return {
         "overview": ov,
         "changedist": wst.changedist(),
+        "storage": storage,
+        "auto_update": bb.schedule_info(),
         # 盘中合成评分：集合竞价/交易/午休/收盘后当日都返回（收盘后是今日
         # 收盘真快照，只是冻结）；盘前/周末/节假日返回 None，前端回落盘后
         # ——那些时刻 changedist 是上一交易日数据，标「实时」会误导。
@@ -3557,17 +3581,68 @@ def api_margin():
 
 @app.get("/api/bullbear")
 def api_bullbear():
-    """牛熊温度 0-100 + 六档仓位建议 + 情绪面六维（复用上游 13 维，不再单独取数）。"""
+    """牛熊温度 0-100 + 六档仓位建议 + 情绪面六维（复用上游 13 维，不再单独取数）。
+
+    2026-12-15 增（只增不改）：落库自检 `storage`（当日是否落库/上次任务结果/重试时间）、
+    `history_stats`（样本天数/历史分位/昨日 delta/40 日峰谷均值）、`dims13`（13 维扁平列表）、
+    `similar`（相似温度日后验，样本<10 不给结论）、`phase`（情绪阶段，带数据日期）、
+    `dim_sensitivity` 不进本接口（前端按 13 维权重现算），权重口径不动。
+    """
     # 与 /api/market_overview 共用同一次上游结果：这里单独调一次是各自缓存命中，
     # 成本相同且互不阻塞——合并成一个接口会让「只要牛熊分」的请求白等涨跌分布。
     ov = wst.market_overview()
+    data = bb.score(ov)
+    fg = bb.fear_greed()
+    # 恐贪各项取数日不同：K 线/宽度/涨跌停是当日，两融是 T+1（东财），逐项带日期
+    fg["data_date"] = datetime.now().strftime("%Y-%m-%d")
+    try:
+        hist = bb.history(365)
+    except Exception:
+        hist = {"items": []}
+    items = hist.get("items") or []
+    storage = bb.status(last_items=items)
+    # 数据接口 stale 口径：上游 date < 期望日 或 当日未落库 都算 stale（保留原字段语义）
+    data["upstream_stale"] = bool(data.get("stale"))
+    data["stale"] = bool(data.get("stale") or storage.get("stale"))
+    data["expected_date"] = storage.get("expected_date")
+    data["storage_date"] = storage.get("last_date")
+    data["history_stats"] = bb.history_stats(items)
+    data["dims13"] = bb.dims13(data, items)
+    sc = data.get("score")
+    data["similar"] = bb.similar_temp(sc, items)
+    data["pct_rank"] = (data["history_stats"].get("details") or {}).get("pct_rank")
+    data["pct_rank_n"] = (data["history_stats"].get("details") or {}).get("sample_n")
+    try:
+        import sqlite3 as _sq
+        conn = _sq.connect(store.DB_PATH, timeout=15.0)
+        try:
+            ph = mp.get_phase_data(conn)
+        finally:
+            conn.close()
+        data["phase"] = {"phase": ph.get("phase"), "label": ph.get("label"),
+                         "color": ph.get("color"), "as_of": ph.get("as_of"),
+                         "source": ph.get("phase_date_source")}
+    except Exception:
+        data["phase"] = None
     return {
-        "data": bb.score(ov),
+        # 历史别名：老前端读 data.stale / data.date，保持不变
+        "data": data,
         "radar": bb.radar(ov),
         # 恐贪指数（逆向情绪量表，与 13 维温度语义相反，前端并排展示不混算）
-        "fear_greed": bb.fear_greed(),
+        "fear_greed": fg,
+        "storage": storage,
+        "history_stats": data["history_stats"],
+        "dims13": data["dims13"],
+        "similar": data["similar"],
+        "auto_update": bb.schedule_info(),
         "updated": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
     }
+
+
+@app.post("/api/bullbear/run")
+def api_bullbear_run():
+    """手动立即执行一次落库检查（自检/补跑用）。上游仍滞后时返回 pending，不伪造。"""
+    return bb.run_once()
 
 
 @app.get("/api/bullbear/history")
@@ -3576,6 +3651,7 @@ def api_bullbear_history(days: int = Query(365, ge=1, le=1825)):
 
     注意：13 维历史此前从未落过库，序列只能从启用当天往后攒，
     初期点数很少，前端按 count 判断并提示，不画假趋势。
+    2026-12-15 起每行新增 details（13 维分项）、delta（较前日）、pct_rank（样本内分位）。
     """
     return bb.history(days)
 

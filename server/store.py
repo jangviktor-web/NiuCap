@@ -98,6 +98,10 @@ _MIGRATIONS = {
         # 成交价来源：实时 / 收盘 / 昨收 / 手填。老库补空串（前端显示为「—」）。
         ("pspan", "TEXT NOT NULL DEFAULT ''"),
     ],
+    # 13 维分项快照（JSON）。2026-12-15 之前的历史行没有此列 → 空串，前端如实标「分项缺失」。
+    "bullbear_daily": [
+        ("details_json", "TEXT NOT NULL DEFAULT ''"),
+    ],
 }
 
 _MIGRATIONS_MYSQL = {
@@ -114,6 +118,9 @@ _MIGRATIONS_MYSQL = {
     ],
     "trades": [
         ("pspan", "VARCHAR(16) NOT NULL DEFAULT ''"),
+    ],
+    "bullbear_daily": [
+        ("details_json", "TEXT"),
     ],
 }
 
@@ -571,7 +578,8 @@ CREATE TABLE IF NOT EXISTS bullbear_daily (
     have         INTEGER,
     total        INTEGER,
     upstream_raw REAL,
-    updated_at   REAL NOT NULL
+    updated_at   REAL NOT NULL,
+    details_json TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS idx_bb_date ON bullbear_daily(date DESC);
 
@@ -790,7 +798,8 @@ CREATE TABLE IF NOT EXISTS bullbear_daily (
     have         INT NULL,
     total        INT NULL,
     upstream_raw DOUBLE NULL,
-    updated_at   DOUBLE NOT NULL
+    updated_at   DOUBLE NOT NULL,
+    details_json TEXT NULL
 );
 CREATE INDEX idx_bb_date ON bullbear_daily(date DESC);
 
@@ -1270,23 +1279,36 @@ def bullbear_daily_save(row: Dict[str, Any]) -> None:
     c.execute(
         "REPLACE INTO bullbear_daily"
         "(date,score,val_score,cap_score,emo_score,tech_score,band,pos_text,"
-        " have,total,upstream_raw,updated_at) "
-        "VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
+        " have,total,upstream_raw,updated_at,details_json) "
+        "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
         (row.get("date"), row.get("score"), row.get("val_score"),
          row.get("cap_score"), row.get("emo_score"), row.get("tech_score"),
          row.get("band"), row.get("pos_text"), row.get("have"),
-         row.get("total"), row.get("upstream_raw"), row.get("updated_at")))
+         row.get("total"), row.get("upstream_raw"), row.get("updated_at"),
+         row.get("details_json") or ""))
     c.commit()
 
 
 def bullbear_daily_list(days: int = 365) -> List[Dict[str, Any]]:
-    """最近 N 天的牛熊温度序列，按日期升序（画图用）。"""
+    """最近 N 天的牛熊温度序列，按日期升序（画图用）。
+
+    details_json 解析成 dict（键=13 维名称，值={raw,score,status}）；老行空串 → None，
+    调用方据此标「分项缺失」，不补造。解析失败只丢分项，不影响主序列。
+    """
     c = _conn()
     rows = c.execute(
         "SELECT date,score,val_score,cap_score,emo_score,tech_score,band,pos_text,"
-        "have,total,upstream_raw FROM bullbear_daily "
+        "have,total,upstream_raw,details_json FROM bullbear_daily "
         "ORDER BY date DESC LIMIT ?", (int(days),)).fetchall()
-    out = [dict(r) for r in rows]
+    out = []
+    for r in rows:
+        d = dict(r)
+        raw = d.pop("details_json", "") or ""
+        try:
+            d["details"] = json.loads(raw) if raw else None
+        except Exception:
+            d["details"] = None
+        out.append(d)
     out.reverse()          # 上层画图要时间正序
     return out
 

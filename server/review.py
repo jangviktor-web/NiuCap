@@ -2193,6 +2193,11 @@ def day_view(date: Optional[str] = None) -> Dict[str, Any]:
             except Exception as e:
                 print(f"[review] 温度回写失败（不影响展示）：{e}")
     latest = _latest_temp(bb)
+    try:
+        import bullbear as _bb_mod
+        storage_info = _bb_mod.status(last_items=[v for v in bb.values()])
+    except Exception:
+        storage_info = {}
     temp_out = {
         "value": temp.get("value"),
         "band": (band or {}).get("name") or temp.get("band"),
@@ -2200,10 +2205,13 @@ def day_view(date: Optional[str] = None) -> Dict[str, Any]:
         "estimated": False,
         "status": "ok" if temp.get("value") is not None else "pending",
         "message": None if temp.get("value") is not None else
-                   "当日温度快照待固化（牛熊温度每日 16:45 后落库，取决于上游数据日）",
+                   "当日温度快照待固化：上游 13 维画像尚未重算（bullbear_daily 每日 16:45 起每 10 分钟重试至落库）",
         "reason": temp.get("reason"),
         "latest": latest,
         "pos_model": (band or {}).get("pos_text"),
+        # 落库自检（只增）：当日未落库时页面直接显示「温度数据截至 X 日」+ 原因/重试时间
+        "storage": storage_info,
+        "stale_label": (storage_info.get("note") or "") if storage_info.get("stale") else "",
     }
     pos = _pos_payload(rec, band)
     prev = _prev_rec(rec.get("date") or d0)

@@ -11522,7 +11522,8 @@ function rvHeroHTML(d){
     h += '<div class="rv-temp pending">' +
       '<div class="k">市场温度</div>' +
       '<div class="big">当日温度快照待固化</div>' +
-      '<div class="sub">牛熊温度每日 16:45 后落库，取决于上游数据日；本页不估算、不编造。' +
+      (t.storage && t.storage.alert ? '<div class="rv-tempmiss" style="margin-top:6px;font-size:12px;line-height:1.6;padding:6px 10px;border-radius:8px;background:var(--warn-bg);border:1px solid var(--warn-line);color:var(--warn-on)">⚠ ' + esc(t.stale_label || t.storage.alert) + (t.storage.next_retry_at_str ? ' · 下次重试 ' + esc(t.storage.next_retry_at_str.slice(11,16)) : '') + '</div>' : '') +
+      '<div class="sub">' + (t.stale_label ? '温度数据截至 ' + esc((t.latest || {}).date || '—') + ' 日（非当日），' : '') + '牛熊温度每日 16:45 起落库，上游画像未更新时每 10 分钟重试；本页不估算、不编造。' +
       (lt.date ? '最近一次真值：<b>' + esc(lt.date) + '</b> · ' + rvNum(lt.value, 1) +
         (lt.band ? '（' + esc(lt.band) + '）' : '') : '') +
       (d.derived && d.derived.phase ? '<br>情绪周期「' + esc(rvPhaseLabel(d.derived.phase)) + '」（梯队口径，与温度独立）' : '') +
@@ -12248,14 +12249,22 @@ function renderFearGreed(fg){
       }
     });
   }
+  // 2026-12-15：恐贪与温度各自标数据日期（恐贪 K 线/宽度=当日，两融=东财 T+1），禁止不同日期并排不标
+  var fgDates = fg.data_dates || [];
+  var fgDateTag = '';
+  if(fgDates.length){
+    fgDateTag = '<span class="ktag ktag-eod" title="恐贪各子项数据日期：' + esc(fgDates.join(' / ')) + '">恐贪数据日 ' +
+      fgDates.map(function(dt){ return esc(String(dt).slice(5)); }).join(' / ') + '</span>';
+  }
   var h = '<div class="bbsec"><div class="bbh2">恐贪指数' +
-    '<span class="sub">逆向情绪量表：分越高越贪婪（与左侧温度语义相反，并排看别混算）</span></div>';
+    '<span class="sub">逆向情绪量表：分越高越贪婪（与上方 13 维温度语义相反，并排看别混算）</span></div>';
   h += '<div class="bbhero">' +
     '<span class="n">' + Number(fg.score).toFixed(1) + '</span>' +
     '<span class="band"><i style="display:inline-block;width:10px;height:10px;border-radius:2px;background:' +
     esc(b.color || 'yellow') + ';margin-right:5px"></i>' + esc(b.name) + '</span>' +
     '<span class="bbpos">' + esc(b.note || '') + '</span>' +
     '<span class="bbpos" style="color:var(--tx3)">' + (fg.have || 0) + '/' + (fg.total || 0) + ' 项子指标</span>' +
+    fgDateTag +
     '</div>';
   h += '<div class="bbbar">' + FG_SEGS.map(function(s){
       return '<i class="' + s[0] + '" style="width:' + s[1] + '%;background:' + s[0] + '"></i>';
@@ -12266,6 +12275,7 @@ function renderFearGreed(fg){
     var fgk = x.name === '市场宽度' ? ' data-fgk="width"'
             : x.name === '涨跌停比' ? ' data-fgk="limit"' : '';
     h += '<div class="bbdim" title="' + esc(x.hint || '') + '"><span class="nm">' + esc(x.name) +
+      (x.data_date ? '<span style="font-size:10px;color:var(--tx3);margin-left:2px">' + esc(String(x.data_date).slice(5)) + '</span>' : '') +
       '</span><span class="sc">' + (x.score == null
         ? '<span style="color:var(--tx3)">缺数</span>' : Number(x.score).toFixed(1)) +
       '</span><span class="st"' + fgk + '>' + esc(x.detail || '') + '</span></div>';
@@ -15323,7 +15333,10 @@ function renderMarketPhase(){
     h += '<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">'
        + '<span style="font-size:13px;font-weight:600;color:var(--tx1)">市场情绪周期</span>'
        + '<span class="ktag ktag-eod">盘后</span>'
-       + '<span style="font-size:11px;color:var(--tx3)">基于连板梯队 · 数据日 ' + (p.as_of || '—') + '</span></div>';
+       + '<span style="font-size:11px;color:var(--tx3)">基于' + (p.phase_date_source === 'limitup' ? '当日涨停梯队（limitup）' : '日线梯队') + ' · 阶段数据日 ' + (p.phase_date || p.as_of || '—') + '</span>'
+       + (p.breadth && p.breadth.date ? '<span style="font-size:11px;color:var(--tx3)">· 宽度 ' + esc(p.breadth.date) + '（涨' + p.breadth.up + '/跌' + p.breadth.down + '·涨停' + p.breadth.up_limit + '）</span>' : '')
+       + '</div>';
+    if(p.phase_date_note) h += '<div style="margin-top:4px;font-size:11px;color:var(--tx3)">' + esc(p.phase_date_note) + '</div>';
     // 阶段大标签
     h += '<div style="margin-top:10px;display:flex;align-items:center;gap:12px;flex-wrap:wrap">'
        + '<span style="display:inline-flex;align-items:center;gap:8px;padding:6px 16px;border-radius:12px;'

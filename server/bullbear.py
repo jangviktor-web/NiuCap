@@ -306,8 +306,10 @@ def fear_greed(force: bool = False) -> Dict[str, Any]:
         vs = _fg_vol_series(closes)
         cur_vol = next((v for v in reversed(vs) if v is not None), None)
         p = _fg_pct(cur_vol, vs)
+        _kd = (kl[-1].get("date") if kl else "") or ""
         items.append({
             "name": "波动率", "score": round((1 - p) * 100, 1) if p is not None else None,
+            "data_date": _kd,
             "detail": (f"20日年化波动率 {cur_vol * 100:.1f}%，10年分位 {p * 100:.0f}%"
                        if p is not None and cur_vol else "分位不足"),
             "hint": "低波动=贪婪端（恐慌时波动先飙升）",
@@ -324,6 +326,7 @@ def fear_greed(force: bool = False) -> Dict[str, Any]:
         p = _fg_pct(cur_t, avgs)
         items.append({
             "name": "相对换手", "score": round(p * 100, 1) if p is not None else None,
+            "data_date": _kd,
             "detail": (f"20日均量 {cur_t / 1e8:.0f} 亿手，10年分位 {p * 100:.0f}%"
                        if p is not None and cur_t else "分位不足"),
             "hint": "换手越热=贪婪端",
@@ -331,6 +334,7 @@ def fear_greed(force: bool = False) -> Dict[str, Any]:
         rsi = _fg_rsi(closes)
         items.append({
             "name": "RSI(14)", "score": round(rsi, 1) if rsi is not None else None,
+            "data_date": _kd,
             "detail": f"沪深300 RSI {rsi:.1f}" if rsi is not None else "样本不足",
             "hint": "量纲即 0-100，70/30 为传统超买超卖线",
         })
@@ -347,8 +351,10 @@ def fear_greed(force: bool = False) -> Dict[str, Any]:
         cd = {}
         caveats.append(f"涨跌分布取数失败（{type(e).__name__}），宽度类子指标缺席")
     ur = cd.get("up_ratio")
+    _cd_date = cd.get("date") or time.strftime("%Y-%m-%d")
     items.append({
         "name": "市场宽度", "score": round(float(ur), 1) if ur else None,
+        "data_date": _cd_date,
         "detail": (f"上涨 {cd.get('up', '—')} 家 / 下跌 {cd.get('down', '—')} 家，"
                    f"上涨占比 {ur}%" if ur else "快照未返回"),
         # 结构化数字：恐贪有自己的 15 分钟缓存，数字可能比同屏温度卡旧；
@@ -359,6 +365,7 @@ def fear_greed(force: bool = False) -> Dict[str, Any]:
     ls = _fg_limit_score(cd.get("up_limit"), cd.get("down_limit"))
     items.append({
         "name": "涨跌停比", "score": round(ls, 1) if ls is not None else None,
+        "data_date": _cd_date,
         "detail": (f"涨停 {cd.get('up_limit', '—')} / 跌停 {cd.get('down_limit', '—')}，"
                    "对数映射 0-100" if ls is not None else "快照未返回"),
         "nums": {"up_limit": cd.get("up_limit"), "down_limit": cd.get("down_limit")},
@@ -379,6 +386,7 @@ def fear_greed(force: bool = False) -> Dict[str, Any]:
         items.append({
             "name": "两融情绪",
             "score": round(p * 100, 1) if p is not None else None,
+            "data_date": (md.get("latest") or {}).get("date") or md.get("date") or "",
             "detail": (f"近20日融资余额 {c20:+.1f}%，10年分位 {p * 100:.0f}%"
                        if p is not None and c20 is not None else "分位不足"),
             "hint": "融资加仓=贪婪端；余额绝对值长期通胀，分位用20日变化",
@@ -399,6 +407,8 @@ def fear_greed(force: bool = False) -> Dict[str, Any]:
         "items": items, "have": len(live), "total": len(items),
         "missing": [it["name"] for it in items if it["score"] is None],
         "date": time.strftime("%Y-%m-%d"),
+        # 各子项数据日期不一致（K线/快照=当日，两融=东财 T+1），逐项带 date，页面各自标注
+        "data_dates": sorted({it.get("data_date") for it in items if it.get("data_date")}),
         "caveats": caveats + ([
             "两融口径：近20日融资余额变化的历史分位（2010 年起，东财数据中心）——"
             "余额绝对值长期通胀，用绝对值做分位会常年钉死在高位。"
@@ -421,12 +431,120 @@ def fear_greed(force: bool = False) -> Dict[str, Any]:
 
 
 # ===========================================================================
-# 日序列落盘（趋势回看）——历史只能从今天往后攒，见 start_daily 说明
+# 日序列落盘（趋势回看 + 13 维分项 + 自检）—— 2026-12-15 重做
 # ===========================================================================
+# 旧实现为什么滞后（12-15 17:40 实测 /api/bullbear date=12-14 stale=true）：
+#   1) 上游（westock market-overview）是「收盘后统一重算」，16:45 时还没更新，
+#      返回的仍是 12-14 画像；旧 _check 直接 print「已有 12-14 的快照，跳过」就
+#      结束，不再重试 → 当天永远不落；
+#   2) K_LAST_TRY 在调用上游之前就先写死「今天已检查」，即使卡死/异常也不会再试；
+#   3) 没有任何地方在收盘后核对「当日是否真落库」，页面与接口只能被动地 stale。
+# 新实现：
+#   · 交易日收盘后 16:45 起，每 10 分钟查一次，直到当日画像落库（最多 6 次到 17:35）；
+#     查到上游仍滞后时返回 pending 并明确写日志（不静默），循环继续等；
+#   · 成功落库后停止重试；K_LAST_TRY 只在「得到终态」（落库成功 / 非交易日）时写，
+#     失败或待更新不写死；
+#   · 落库行带 details_json（13 维 raw/score/status），前端条形图带昨日 delta；
+#   · status() 供 /api/bullbear 与页面告警：当日未落库 → stale=True + 原因 + 下次重试时间。
 K_LAST_DAY = "bullbear_last_date"   # 已落库的「上游画像日期」
-K_LAST_TRY = "bullbear_last_try"    # 已尝试过的「本地日期」，防止同一天反复调 CLI
+K_LAST_TRY = "bullbear_last_try"    # 当日得到终态（落库 / 非交易日）的本地日期
+K_STATUS = "bullbear_last_status"   # 最近一次任务快照（JSON）：上次检查时间/结果/下次重试
+BJ_TZ = _dt.timezone(_dt.timedelta(hours=8))
+RETRY_EVERY = 600        # 16:45 后未查到当日画像时，每 10 分钟重试
+MAX_TRIES = 6            # 16:45 起最多 6 次（16:45~17:35）；仍无则告警，人工/下次重启补
 _bb_thread = None
 _bb_stop = threading.Event()
+
+
+def _bj_now(ts: Optional[float] = None) -> _dt.datetime:
+    if ts is None:
+        return _dt.datetime.now(BJ_TZ)
+    return _dt.datetime.fromtimestamp(ts, BJ_TZ)
+
+
+def _fmt(ts: Optional[float]) -> str:
+    if not ts:
+        return ""
+    return _bj_now(ts).strftime("%Y-%m-%d %H:%M:%S")
+
+
+def _run_at() -> str:
+    return os.environ.get("TICK_BULLBEAR_AT", "16:45")
+
+
+def _is_trading_day(d: _dt.date) -> bool:
+    if d.weekday() >= 5:
+        return False
+    try:
+        import holidays as hol
+        return not hol.is_market_holiday(d.isoformat())
+    except Exception:
+        return True
+
+
+def _expected_upstream_date(now: Optional[_dt.datetime] = None) -> str:
+    """当日应落库的「上游画像日期」= 最近一个交易日（含今天）。
+
+    上游画像是收盘后重算的上一交易日画像，所以交易日 16:45 之后应有「今天」的行；
+    周末/节假日应仍是最近交易日。盘前不算缺。
+    """
+    t = now or _bj_now()
+    d = t.date()
+    for _ in range(15):
+        if _is_trading_day(d):
+            return d.isoformat()
+        d -= _dt.timedelta(days=1)
+    return t.date().isoformat()
+
+
+def _upstream_due(now: Optional[_dt.datetime] = None) -> str:
+    """当前是否已经过了「上游该出当日画像」的时点；过了返回期望日期，否则空串。"""
+    t = now or _bj_now()
+    if not _is_trading_day(t.date()):
+        return ""
+    hh, mm = (int(x) for x in _run_at().split(":"))
+    hm = t.hour * 60 + t.minute
+    if hm < hh * 60 + mm:
+        return ""
+    return _expected_upstream_date(t)
+
+
+def _read_status() -> Dict[str, Any]:
+    import store as _st
+    import json as _json
+    raw = _st.meta_get(K_STATUS, "") or ""
+    if not raw:
+        return {}
+    try:
+        obj = _json.loads(raw)
+        return obj if isinstance(obj, dict) else {}
+    except Exception:
+        return {}
+
+
+def _write_status(**kw: Any) -> Dict[str, Any]:
+    import store as _st
+    import json as _json
+    cur = _read_status()
+    cur.update(kw)
+    cur["at"] = time.time()
+    cur["at_str"] = _fmt(cur["at"])
+    try:
+        _st.meta_set(K_STATUS, _json.dumps(cur, ensure_ascii=False))
+    except Exception:
+        pass
+    return cur
+
+
+def _details_of(ov: Optional[Dict[str, Any]]) -> Dict[str, Dict[str, Any]]:
+    """13 维原始分项（raw 1~5 / 0~100 score / 上游 status 文本）。老历史行没有 → None。"""
+    out: Dict[str, Dict[str, Any]] = {}
+    for d in (ov or {}).get("dims") or []:
+        nm, v = d.get("name"), d.get("score")
+        if nm and isinstance(v, (int, float)):
+            out[nm] = {"raw": float(v), "score": round(_norm(float(v)), 1),
+                       "status": d.get("status") or ""}
+    return out or {}
 
 
 def save_daily(ov: Optional[Dict[str, Any]]) -> Dict[str, Any]:
@@ -442,6 +560,7 @@ def save_daily(ov: Optional[Dict[str, Any]]) -> Dict[str, Any]:
         return {"ok": False, "skipped": "上游未返回数据日期，拒绝用今天顶替"}
     g = {x["name"]: x.get("score") for x in r.get("groups", [])}
     cov = r.get("coverage") or {}
+    import json as _json
     _st.bullbear_daily_save({
         "date": d,
         "score": r["score"],
@@ -452,81 +571,414 @@ def save_daily(ov: Optional[Dict[str, Any]]) -> Dict[str, Any]:
         "have": cov.get("have"), "total": cov.get("total"),
         "upstream_raw": (r.get("upstream") or {}).get("raw"),
         "updated_at": time.time(),
+        "details_json": _json.dumps(_details_of(ov), ensure_ascii=False, separators=(",", ":")),
     })
     _st.meta_set(K_LAST_DAY, d)
     return {"ok": True, "date": d, "score": r["score"]}
 
 
 def history(days: int = 365) -> Dict[str, Any]:
+    """温度日序列。新增字段只增不改：
+      · details  —— 13 维分项 {name:{raw,score,status}}；老行 None（分项缺失，不编造）
+      · delta    —— 较前一行的总分差
+      · pct_rank —— 在全部样本（按日期升序，含当日）中的分位（严格小于口径）
+    """
     import store as _st
 
     days = max(1, min(int(days or 365), 1825))
     items = _st.bullbear_daily_list(days)
+    vals = [x.get("score") for x in items if x.get("score") is not None]
+    n = len(vals)
+    prev = None
+    for i, x in enumerate(items):
+        sc = x.get("score")
+        x["delta"] = (round(sc - prev, 1) if (sc is not None and prev is not None) else None)
+        if sc is not None:
+            x["pct_rank"] = (round(sum(1 for v in vals if v < sc) / n, 4) if n else None)
+            prev = sc
+        else:
+            x["pct_rank"] = None
+    last = items[-1] if items else {}
     return {"ok": True, "items": items, "count": len(items),
-            "days": days, "enough": len(items) >= 2}
+            "days": days, "enough": len(items) >= 2,
+            "sample_n": n,
+            "sample_note": f"分位样本 {n} 天（bullbear_daily 全部已落库行，严格小于口径）",
+            "detail_note": "details 自 2026-12-15 起落库；更早的行 details=null（历史分项无法回填，不编造）"}
 
 
-def _run_at() -> str:
-    return os.environ.get("TICK_BULLBEAR_AT", "16:45")
+def status(now: Optional[_dt.datetime] = None, last_items: Optional[List[Dict[str, Any]]] = None) -> Dict[str, Any]:
+    """落库自检：当日温度是否已落库、上次任务结果、下次重试时间。
+
+    被 /api/bullbear 调用；页面据此显示「温度截至 X 日」与失败告警，不靠接口字段自说自话。
+    """
+    t = now or _bj_now()
+    due = _upstream_due(t)
+    exp = _expected_upstream_date(t)
+    items = last_items
+    if items is None:
+        import store as _st
+        items = _st.bullbear_daily_list(5)
+    last = items[-1] if items else {}
+    last_date = last.get("date") or ""
+    run = _read_status()
+    hh, mm = (int(x) for x in _run_at().split(":"))
+    start_at = t.replace(hour=hh, minute=mm, second=0, microsecond=0)
+    # 交易日过 16:45 后当日未落库 → stale
+    due_missing = bool(due and last_date < exp)
+    # 周末/节假日：最近交易日已有快照就不算缺（显示「温度截至周五」即可）
+    non_trade_ok = (not _is_trading_day(t.date())) and last_date >= exp
+    if due_missing:
+        tries = int(run.get("tries") or 0) if (run.get("local_date") == t.date().isoformat()) else 0
+        retry_at = None
+        if tries < MAX_TRIES:
+            last_try = float(run.get("last_try") or 0)
+            retry_at = max(start_at.timestamp(), last_try + RETRY_EVERY) if last_try else start_at.timestamp()
+        state = "stale" if tries < MAX_TRIES else "failed"
+    else:
+        state = "ok"
+        retry_at = None
+    # 上游最近一次回给我们的画像日期（即便没落库也记下来，方便判断是上游没更新还是本地失败）
+    upstream_date = run.get("upstream_date") or ""
+    return {
+        "state": state,
+        "stale": due_missing,
+        "expected_date": exp,
+        "last_date": last_date,
+        "last_updated_at": last.get("updated_at"),
+        "last_updated_at_str": _fmt(last.get("updated_at")),
+        "non_trade_day": not _is_trading_day(t.date()),
+        "run_at": _run_at(),
+        "retry_every_sec": RETRY_EVERY,
+        "max_tries": MAX_TRIES,
+        "tries_today": int(run.get("tries") or 0) if (run.get("local_date") == t.date().isoformat()) else 0,
+        "last_result": run.get("result") or "",
+        "last_message": run.get("message") or "",
+        "upstream_date": upstream_date,
+        "last_try_at": run.get("last_try"),
+        "last_try_at_str": _fmt(run.get("last_try")),
+        "next_retry_at": retry_at,
+        "next_retry_at_str": _fmt(retry_at),
+        "alert": (
+            (f"温度数据截至 {last_date or '—'}，非当日（应为 {exp}）。"
+             + (f" {run.get('message') or ''}" if run.get("message") else "")
+             + (" 已重试满 %d 次仍未落库，等待下一轮/人工补跑" % MAX_TRIES if state == "failed" else ""))
+        ) if due_missing else "",
+        "note": ("温度数据截至 %s 日" % (last_date[5:] if len(last_date) >= 10 else (last_date or "—"))) if due_missing else "",
+    }
+
+
+def _check(why: str, now: Optional[_dt.datetime] = None,
+           fetch=None, save=None) -> Dict[str, Any]:
+    """任务核心：取一次上游画像，期望日期到了且未落库才写。
+
+    返回值 {"ok": bool, "result": "saved"|"pending"|"noop"|"error", "message": str, ...}
+    · pending  —— 上游画像日期还落后于期望日期（上游未重算），不是本地失败，但要重试；
+    · noop     —— 非交易日 / 未到点 / 当日已落库；
+    · error    —— 取数异常或写入失败（可见告警，下轮重试）。
+    """
+    import store as _st
+    t = now or _bj_now()
+    today = t.date().isoformat()
+    fetch = fetch or (lambda: __import__("westock").market_overview())
+    save = save or save_daily
+
+    def _finish(res: str, msg: str, **extra: Any) -> Dict[str, Any]:
+        tries = int(extra.pop("tries", 0))
+        if res in ("saved", "noop"):
+            _st.meta_set(K_LAST_TRY, today)   # 只有终态才写死，pending/error 保持可重试
+        rec = _write_status(local_date=today, result=res, message=msg,
+                            tries=tries, last_try=time.time(),
+                            upstream_date=extra.pop("upstream_date", "") or _read_status().get("upstream_date", ""))
+        print(f"[bullbear] {why}{res}: {msg}")
+        return {"ok": res in ("saved", "noop"), "result": res, "message": msg, **extra, "status": rec}
+
+    if not _is_trading_day(t.date()):
+        msg = "非交易日，不落库（上游画像仍是最近交易日）"
+        return _finish("noop", msg, tries=0)
+    hh, mm = (int(x) for x in _run_at().split(":"))
+    if (t.hour, t.minute) < (hh, mm):
+        return _finish("noop", f"未到 {_run_at()}，不检查", tries=0)
+    exp = _expected_upstream_date(t)
+    run = _read_status()
+    tries = (int(run.get("tries") or 0) + 1) if run.get("local_date") == today else 1
+    try:
+        ov = fetch()
+    except Exception as e:  # noqa: BLE001
+        return _finish("error", f"取上游画像异常：{type(e).__name__}: {e}", tries=tries)
+    d = (ov or {}).get("date") or ""
+    if not ov or not d:
+        return _finish("error", "上游未返回画像（CLI 不可用或返回空）", tries=tries)
+    # 检查已有的历史，不只看 K_LAST_DAY 元数据：元数据丢失/不一致时以表为准
+    have = {x.get("date") for x in _st.bullbear_daily_list(5)}
+    if d >= exp and (exp in have or d in have):
+        _st.meta_set(K_LAST_DAY, max(have | {d}))
+        _st.meta_set(K_LAST_TRY, today)
+        return _finish("noop", f"{exp} 已落库，跳过", tries=0, upstream_date=d)
+    if d < exp:
+        msg = (f"上游画像仍为 {d}（请求日 {ov.get('request_date') or today}），"
+               f"应为 {exp}；上游收盘后重算滞后，第 {tries}/{MAX_TRIES} 次，"
+               f"{RETRY_EVERY // 60} 分钟后重试")
+        return _finish("pending", msg, tries=tries, upstream_date=d,
+                       upstream_stale=bool(ov.get("stale")))
+    try:
+        r = save(ov)
+    except Exception as e:  # noqa: BLE001
+        return _finish("error", f"落库异常：{type(e).__name__}: {e}", tries=tries, upstream_date=d)
+    if not r.get("ok"):
+        return _finish("error", f"落库被拒：{r.get('skipped')}", tries=tries, upstream_date=d)
+    _st.meta_set(K_LAST_TRY, today)
+    return _finish("saved", f"落库 {r['date']} 分数 {r['score']}（第 {tries} 次）",
+                   tries=0, upstream_date=d, date=r["date"], score=r["score"])
+
+
+def run_once(now: Optional[_dt.datetime] = None, fetch=None, save=None) -> Dict[str, Any]:
+    """同步跑一次落库检查（测试/运维补跑用）。"""
+    return _check("手动补跑：", now=now, fetch=fetch, save=save)
+
+
+def _seconds_to(now: _dt.datetime, hhmm: str) -> float:
+    hh, mm = (int(x) for x in hhmm.split(":"))
+    target = now.replace(hour=hh, minute=mm, second=0, microsecond=0)
+    if target <= now:
+        return 0.0
+    return (target - now).total_seconds()
 
 
 def start_daily() -> bool:
-    """每天收盘后落一次温度快照（daemon 线程）。
+    """每日收盘后落库 + 自检重试（daemon 线程）。
 
-    冷启动说明：13 维历史从未存过，所以表只能从今天起攒，第一天只有 1 个点、
-    画不出趋势线——前端按 count 判断并提示「积累中」，而不是画一条假线。
+    调度（北京时间）：
+      · 交易日 < 16:45 → 睡到 16:45；
+      · >=16:45 且当日未落库 → 立刻查；上游滞后/异常则每 10 分钟重试，最多 6 次；
+        成功落库或满 6 次后结束当日任务（满 6 次会在 /api/bullbear 与页面告警）；
+      · 非交易日 → 不落库（上游画像不变），等下一个交易日。
+    启动时先补跑一次：白天重启/窗口内重启不丢当天的落库机会。
     """
     global _bb_thread
     if _bb_thread is not None and _bb_thread.is_alive():
         return False
     _bb_stop.clear()
 
-    def _check(why: str):
-        """取一次画像，上游日期变了才落库。非交易日上游日期不变，自然不落。"""
-        try:
-            import store as _st
-            import westock as _w
-            ov = _w.market_overview()
-            d = (ov or {}).get("date") or ""
-            if not d:
-                print(f"[bullbear] {why}跳过：上游未返回数据日期")
-                return
-            if d == _st.meta_get(K_LAST_DAY, ""):
-                print(f"[bullbear] {why}已有 {d} 的快照，跳过")
-                return
-            r = save_daily(ov)
-            if r.get("ok"):
-                print(f"[bullbear] {why}落库 {r['date']} 分数 {r['score']}")
-            else:
-                print(f"[bullbear] {why}跳过：{r.get('skipped')}")
-        except Exception as e:
-            print(f"[bullbear] {why}异常：{type(e).__name__}: {e}")
-
     def _loop():
-        # 启动时先补一次（后台线程，不拖慢启动）：否则白天重启要等到收盘才有今天的点
-        _check("启动补跑：")
+        # 启动补跑（后台线程，不拖慢启动）：只在上游该出当日画像之后才真正检查
+        try:
+            _check("启动补跑：")
+        except Exception as e:
+            print(f"[bullbear] 启动补跑异常：{type(e).__name__}: {e}")
         while not _bb_stop.is_set():
+            wait = 300.0
             try:
-                now = _dt.datetime.now()
+                now = _bj_now()
+                if not _is_trading_day(now.date()):
+                    _bb_stop.wait(1800)
+                    continue
                 hh, mm = (int(x) for x in _run_at().split(":"))
+                if (now.hour, now.minute) < (hh, mm):
+                    wait = min(max(30.0, _seconds_to(now, _run_at())), 1800.0)
+                    _bb_stop.wait(wait)
+                    continue
                 import store as _st
-                today = _dt.date.today().isoformat()
-                # K_LAST_TRY 是本「地日期」的检查标记：当天已检查过就不再调上游，
-                # 否则每 5 分钟都会白跑一次 CLI（日频任务不该这么烧上游）
-                if (now.hour, now.minute) >= (hh, mm) and \
-                        _st.meta_get(K_LAST_TRY, "") != today:
-                    _st.meta_set(K_LAST_TRY, today)
-                    _check("每日：")
-                _bb_stop.wait(300)     # 5 分钟醒一次，日频任务不需要更密
+                exp = _expected_upstream_date(now)
+                have = {x.get("date") for x in _st.bullbear_daily_list(2)}
+                if exp in have:
+                    # 当日已落库：睡到明天 16:45
+                    _bb_stop.wait(1800)
+                    continue
+                run = _read_status()
+                tries = int(run.get("tries") or 0) if run.get("local_date") == now.date().isoformat() else 0
+                if tries >= MAX_TRIES:
+                    _bb_stop.wait(1800)
+                    continue
+                # 距上次尝试不足 RETRY_EVERY 就等
+                last = float(run.get("last_try") or 0)
+                if last and run.get("local_date") == now.date().isoformat() and time.time() - last < RETRY_EVERY:
+                    wait = min(max(30.0, RETRY_EVERY - (time.time() - last)), 600.0)
+                    _bb_stop.wait(wait)
+                    continue
+                _check("每日：", now=now)
+                wait = RETRY_EVERY if _read_status().get("result") in ("pending", "error") else 300.0
             except Exception as e:
                 print(f"[bullbear] 调度循环异常：{type(e).__name__}: {e}")
-                _bb_stop.wait(300)
+                wait = 300.0
+            _bb_stop.wait(wait)
 
     _bb_thread = threading.Thread(target=_loop, daemon=True, name="bullbear-daily")
     _bb_thread.start()
-    print(f"[bullbear] 每日落库调度已启动：每天 {_run_at()} 后检查一次"
-          f"（环境变量 TICK_BULLBEAR_AT 可改）")
+    print(f"[bullbear] 每日落库调度已启动：交易日 {_run_at()} 起检查，上游滞后每 {RETRY_EVERY // 60} 分钟重试"
+          f"（最多 {MAX_TRIES} 次；环境变量 TICK_BULLBEAR_AT 可改）")
     return True
+
+
+def schedule_info() -> Dict[str, Any]:
+    """自动更新计划（给页面/巡检看，不用猜）。"""
+    return {
+        "run_at": _run_at(),
+        "retry_every_sec": RETRY_EVERY,
+        "max_tries": MAX_TRIES,
+        "timezone": "Asia/Shanghai",
+        "text": (f"交易日收盘后 {_run_at()} 起检查落库；上游画像未更新（仍为前一日）时"
+                 f"每 {RETRY_EVERY // 60} 分钟重试、最多 {MAX_TRIES} 次；"
+                 f"当日未落库接口保留 stale 并在页面告警"),
+    }
+
+
+def history_stats(items: List[Dict[str, Any]], tail: int = 40) -> Dict[str, Any]:
+    """历史分位 / 40 日峰谷均值 / 昨日 delta（全部取已落库真值，不估算）。"""
+    vals = [x for x in items if x.get("score") is not None]
+    n = len(vals)
+    if not n:
+        return {"sample_n": 0, "details": None, "spark": []}
+    last = vals[-1]
+    prev = vals[-2] if n >= 2 else None
+    sc = float(last["score"])
+    win = vals[-tail:]
+    scores = [float(x["score"]) for x in win]
+    hi = max(win, key=lambda x: x["score"])
+    lo = min(win, key=lambda x: x["score"])
+    details = {
+        "date": last.get("date"),
+        "score": sc,
+        "prev_score": (float(prev["score"]) if prev else None),
+        "prev_date": (prev.get("date") if prev else None),
+        "delta": (round(sc - float(prev["score"]), 1) if prev else None),
+        # 分位：严格小于当前值的样本占比（0~1）；样本天数如实带出
+        "pct_rank": round(sum(1 for x in vals if float(x["score"]) < sc) / n, 4),
+        "pct_rank_method": "严格小于当前值的已落库样本占比",
+        "sample_n": n,
+        "sample_start": vals[0].get("date"),
+        "sample_end": last.get("date"),
+        "window_n": len(win),
+        "window_high": {"score": hi["score"], "date": hi.get("date")},
+        "window_low": {"score": lo["score"], "date": lo.get("date")},
+        "window_mean": round(sum(scores) / len(scores), 1),
+        "window_from": win[0].get("date"),
+    }
+    return {"sample_n": n, "details": details,
+            "spark": [{"date": x.get("date"), "score": x.get("score")} for x in win]}
+
+
+def _weight_of(dim: str) -> float:
+    """单维度在总分里的权重 = 所属类别权重 ÷ 类内维度数（与 score() 同口径）。"""
+    for _g, names, w in _GROUPS:
+        if dim in names:
+            return w / len(names)
+    return 0.0
+
+
+def dims13(data: Dict[str, Any], items: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """13 维扁平台账：今值/昨日/贡献/敏感度，供前端条形图与维度下钻。
+
+    贡献百分点 = (维度 0~100 分 − 50) × 权重 × 100（正=拉高总分，负=压低）。
+    敏感度 = 该维原始分 ±1 档（±25 分/百分制）× 权重（在其余维度不变时）。
+    昨日值来自 bullbear_daily.details；老行无分项 → prev=None + prev_missing=True。
+    """
+    last = items[-1] if items else {}
+    prev = items[-2] if len(items) >= 2 else {}
+    det_last = last.get("details") or {}
+    det_prev = prev.get("details") if isinstance(prev.get("details"), dict) else None
+    out: List[Dict[str, Any]] = []
+    for g in data.get("groups") or []:
+        for d in g.get("dims") or []:
+            nm = d.get("name")
+            sc = d.get("score")
+            w = _weight_of(nm) or (float(g.get("weight") or 0) / max(1, len(g.get("dims") or [])))
+            p = det_prev.get(nm) if det_prev else None
+            pv = p.get("score") if isinstance(p, dict) else None
+            raw_prev = p.get("raw") if isinstance(p, dict) else None
+            contribution = (round((float(sc) - 50.0) * w, 3) if sc is not None else None)
+            out.append({
+                "name": nm, "group": g.get("name"), "raw": d.get("raw"), "score": sc,
+                "status": d.get("status") or "",
+                "weight": round(w, 5),
+                "contribution": contribution,
+                "prev_score": pv, "prev_raw": raw_prev,
+                "delta": (round(float(sc) - float(pv), 1)
+                          if (sc is not None and pv is not None) else None),
+                "prev_missing": (det_prev is None),
+                "prev_date": prev.get("date") if prev else None,
+                "sens_up": round(25.0 * w, 2), "sens_down": round(-25.0 * w, 2),
+                "source": "upstream",
+                "rule": "上游 1~5 档原始分线性映射 0~100（(raw-1)/4×100）；类内等权、类间权重不变",
+            })
+    return out
+
+
+def _next_trade_day(d: _dt.date) -> _dt.date:
+    nd = d + _dt.timedelta(days=1)
+    for _ in range(15):
+        if _is_trading_day(nd):
+            return nd
+        nd += _dt.timedelta(days=1)
+    return nd
+
+
+def similar_temp(score_now: Optional[float], items: List[Dict[str, Any]],
+                 min_sample: int = 10, band: float = 2.5) -> Dict[str, Any]:
+    """相似温度日后验：历史上温度落在 ±band 内的交易日，其后 1/3/5 日区间涨跌（上证）。
+
+    样本 < 10（min_sample）只显示样本数、不给结论（2026-12-15 规格第 10 条）。
+    后验涨幅来自腾讯日 K（sh000001），在温度日期收盘买入、N 个交易日后收盘卖出。
+    """
+    out: Dict[str, Any] = {"ok": True, "band": band, "min_sample": min_sample,
+                           "enabled": False, "sample_n": 0, "samples": [],
+                           "conclusion": None, "note": ""}
+    if score_now is None:
+        out["note"] = "当前温度缺失，无法匹配相似日"
+        return out
+    sims = [x for x in items[:-1] if x.get("score") is not None
+            and abs(float(x["score"]) - float(score_now)) <= band]
+    out["sample_n"] = len(sims)
+    if not sims:
+        out["note"] = f"历史 {len(items) - 1} 天里没有温度在 {score_now}±{band} 内的交易日"
+        return out
+    # 取上证指数日 K（约 3 年，覆盖全部样本）算后验
+    fwd: Dict[str, Dict[str, Any]] = {}
+    try:
+        import datasource as _ds
+        kl = _ds.get_kline("sh000001", "1d", 800) or []
+        closes = [(str(r.get("date"))[:10], float(r["close"])) for r in kl if r.get("close")]
+        idx = {d: i for i, (d, _c) in enumerate(closes)}
+        for x in sims:
+            d = x["date"]
+            i = idx.get(d)
+            if i is None:
+                fwd[d] = {}
+                continue
+            row: Dict[str, Any] = {"date": d, "temp": x["score"]}
+            for k in (1, 3, 5):
+                row[f"fwd{k}"] = (round((closes[i + k][1] / closes[i][1] - 1) * 100, 2)
+                                  if i + k < len(closes) else None)
+            fwd[d] = row
+    except Exception as e:  # noqa: BLE001
+        out["note"] = f"上证指数后验取数失败：{type(e).__name__}"
+        fwd = {x["date"]: {"date": x["date"], "temp": x["score"]} for x in sims}
+    rows = [fwd.get(x["date"]) or {"date": x["date"], "temp": x["score"]} for x in sims]
+    out["samples"] = rows[-30:]
+    got = [r for r in rows if r.get("fwd5") is not None]
+    if len(rows) < min_sample:
+        out["conclusion"] = None
+        out["note"] = (f"相似温度日（{score_now}±{band}）历史仅 {len(rows)} 个样本"
+                       f"（<{min_sample}），样本不足给结论；攒够 {min_sample} 个后自动启用")
+        return out
+    if not got:
+        out["note"] = f"样本 {len(rows)} 个，但还没有可用的上证后验数据"
+        return out
+    wins5 = sum(1 for r in got if r["fwd5"] > 0)
+    avg5 = sum(r["fwd5"] for r in got) / len(got)
+    avg1 = [r["fwd1"] for r in rows if r.get("fwd1") is not None]
+    avg3 = [r["fwd3"] for r in rows if r.get("fwd3") is not None]
+    n5 = len(got)
+    sig = "偏多" if avg5 > 1 else ("偏空" if avg5 < -1 else "中性")
+    concl = (f"历史上温度 {score_now}±{band} 的交易日共 {len(rows)} 个，"
+             + (f"后 1 日平均 {sum(avg1)/len(avg1):+.2f}%、" if avg1 else "")
+             + (f"后 3 日平均 {sum(avg3)/len(avg3):+.2f}%、" if avg3 else "")
+             + f"后 5 日平均 {avg5:+.2f}%（{wins5}/{n5} 次收涨）→ {sig}。仅为历史统计参考，不构成投资建议")
+    out.update({"enabled": True, "conclusion": concl,
+                "stats": {"avg1": round(sum(avg1)/len(avg1), 2) if avg1 else None,
+                          "avg3": round(sum(avg3)/len(avg3), 2) if avg3 else None,
+                          "avg5": round(avg5, 2), "win5": wins5, "n5": n5},
+                "note": f"样本 {len(rows)} ≥ {min_sample}，近似温度窗口 ±{band}，后验=上证指数下一/三/五交易日涨跌"})
+    return out
 
 
 def selfcheck() -> int:

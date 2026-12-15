@@ -211,12 +211,46 @@ def _shares(codes: List[str]) -> Dict[str, float]:
     return out
 
 
+def _is_trading_day(day: str) -> bool:
+    """A 股交易日：周末 + 法定休市日 → False（与 limitup/_trading_day 同一口径）。"""
+    import datetime as _dt
+    d = _dt.date.fromisoformat(day[:10])
+    if d.weekday() >= 5:
+        return False
+    try:
+        import holidays as hol
+        return not hol.is_market_holiday(day[:10])
+    except Exception:
+        return True
+
+
+def _purge_non_trade_rows(lst: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """清掉非交易日空跑记录（2026-12-12/13 周末复制了 12-11 的快照与份额）。"""
+    out = []
+    for x in lst:
+        d = str(x.get("date") or "")
+        if d and not _is_trading_day(d):
+            continue
+        out.append(x)
+    return out
+
+
 def collect(force: bool = False) -> Optional[Dict[str, Any]]:
-    """采一次当日快照。15:15 前除非 force 否则不采（盘中数不是收盘数）。"""
+    """采一次当日快照。15:15 前除非 force 否则不采（盘中数不是收盘数）。
+
+    2026-12-15 修复：非交易日原样「采」了一次，结果是 12-12/13 两天都写进了与
+    12-11 完全相同的金额（快照是冻结的周五收盘数），看起来像周末有资金进出。
+    现在非交易日直接跳过；历史脏行顺手清掉（份额序列同样处理）。
+    """
     import time as _t
     today = _t.strftime("%Y-%m-%d")
-    if not force and _t.strftime("%H:%M") < COLLECT_AFTER:
-        return None
+    if not force:
+        if not _is_trading_day(today):
+            return None
+        if _t.strftime("%H:%M") < COLLECT_AFTER:
+            return None
+        if any(x.get("date") == today for x in _load(K_DAILY)):
+            return None     # 今日已采（每小时巡检不会重复打源/覆盖 at_str）
     b = board()
     if not b.get("ok"):
         return None
@@ -228,15 +262,29 @@ def collect(force: bool = False) -> Optional[Dict[str, Any]]:
                  for r in rows],
         "shares_n": len(shares),
     }
-    lst = [x for x in _load(K_DAILY) if x["date"] != today] + [rec]
+    lst = _purge_non_trade_rows([x for x in _load(K_DAILY) if x["date"] != today]) + [rec]
     _save(K_DAILY, lst)
 
     # 份额序列：单独存，只留 code→份数，条目比 daily 小
     if shares:
-        ser = [x for x in _load(K_SHARES) if x["date"] != today] + [
+        ser = _purge_non_trade_rows([x for x in _load(K_SHARES) if x["date"] != today]) + [
             {"date": today, "shares": shares}]
         _save(K_SHARES, ser)
+    elif _load(K_SHARES):
+        _save(K_SHARES, _purge_non_trade_rows(_load(K_SHARES)))
     return rec
+
+
+def prune_non_trade() -> int:
+    """一次性清理历史非交易日脏行；返回清理条数（幂等）。"""
+    n = 0
+    for k in (K_DAILY, K_SHARES):
+        old = _load(k)
+        new = _purge_non_trade_rows(old)
+        if len(new) != len(old):
+            n += len(old) - len(new)
+            _save(k, new)
+    return n
 
 
 def daily_history(n: int = 30) -> List[Dict[str, Any]]:
@@ -253,15 +301,19 @@ def daily_history(n: int = 30) -> List[Dict[str, Any]]:
 def collect_status() -> Dict[str, Any]:
     """采集状态：最后采集时间、已积累天数、是否该采了。"""
     import time as _t
-    d = _load(K_DAILY)
-    s = _load(K_SHARES)
+    d = _purge_non_trade_rows(_load(K_DAILY))
+    s = _purge_non_trade_rows(_load(K_SHARES))
     today = _t.strftime("%Y-%m-%d")
+    trading = _is_trading_day(today)
     return {"last_date": d[-1]["date"] if d else None,
             "last_at": d[-1].get("at_str") if d else None,
             "days": len(d), "share_days": len(s),
             "today_done": bool(d and d[-1]["date"] == today),
+            "trading_day": trading,
+            "non_trade_skipped": len(_load(K_DAILY)) - len(d) + len(_load(K_SHARES)) - len(s),
             "schedule": COLLECT_AFTER,
-            "need": bool(_t.strftime("%H:%M") >= COLLECT_AFTER
+            "note": "仅交易日收盘后采集；非交易日不生成记录（不会复制上一交易日金额）",
+            "need": bool(trading and _t.strftime("%H:%M") >= COLLECT_AFTER
                          and not (d and d[-1]["date"] == today))}
 
 
