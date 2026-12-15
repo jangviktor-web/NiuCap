@@ -1066,6 +1066,8 @@ tbody tr:hover{background:var(--line2)}
 .bbsec2 .h{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap;margin-bottom:8px}
 .bbsec2 .h .t{font-size:13.5px;font-weight:700}
 .bbsec2 .h .sub{font-size:11px;color:var(--tx3)}
+.bbcontrib-fold > summary{display:none}
+.bbcontrib-fold > summary + .bbcontrib{display:grid}
 .bbcontrib{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
 .bbcon{padding:10px 12px;border-radius:10px;background:var(--bg2);border:1px solid var(--line2)}
 .bbcon .hd{font-size:12px;font-weight:700;display:flex;align-items:center;gap:6px}
@@ -1077,8 +1079,8 @@ tbody tr:hover{background:var(--line2)}
 .bbchip.up b{color:var(--up)} .bbchip.dn b{color:var(--down)}
 .bbcon.up{border-left:3px solid var(--up)} .bbcon.dn{border-left:3px solid var(--down)} .bbcon.mid{border-left:3px solid var(--line)}
 .bbconcl{margin-top:8px;font-size:12px;color:var(--tx2);line-height:1.65}
-.bbbars{display:grid;grid-template-columns:repeat(auto-fill,minmax(330px,1fr));gap:4px 22px}
-.bbrow{display:grid;grid-template-columns:92px minmax(0,1fr) 74px 62px;gap:8px;align-items:center;
+.bbbars{display:grid;grid-template-columns:1fr;gap:2px}
+.bbrow{display:grid;grid-template-columns:92px minmax(0,1fr) 48px 52px;gap:8px;align-items:center;
   padding:7px 4px;border-bottom:1px solid var(--line2);font-size:12px;cursor:pointer;border-radius:6px;min-height:40px}
 .bbrow:hover{background:var(--bg2)}
 .bbrow.on{background:var(--accent-bg)}
@@ -1120,6 +1122,17 @@ tbody tr:hover{background:var(--line2)}
   .bbtrendbtn{min-height:44px}
   .bbdrill .dh .close{min-height:44px}
   .bbsec2 .h{gap:4px 8px}
+}
+@media (max-width:640px){
+  /* 样品C：手机版贡献解读折叠（details），桌面保持三栏平铺 */
+  .bbcontrib-fold{border-radius:10px}
+  .bbcontrib-fold > summary{display:flex;list-style:none;cursor:pointer;display:flex;align-items:center;justify-content:space-between;gap:8px;
+    padding:9px 12px;border-radius:10px;background:var(--bg2);border:1px solid var(--line2);font-size:12.5px;font-weight:650;min-height:44px}
+  .bbcontrib-fold > summary::-webkit-details-marker{display:none}
+  .bbcontrib-fold > summary .arr{font-size:11px;color:var(--tx3);font-weight:500}
+  .bbcontrib-fold[open] > summary{margin-bottom:8px}
+  .bbcontrib-fold .bbcontrib{grid-template-columns:1fr}
+  .bbcontrib-fold .bbcon{padding:8px 10px}
 }
 @media (max-width:560px){
   /* 手机版（样品C）：告警条只保留结论一句，细节收进 title；仪表盘字号收紧防挤压换行 */
@@ -10115,7 +10128,7 @@ var PHASE_COLOR = {ice:"#3b82f6", ignite:"#22c55e", rally:"#ef4444", climax:"#b9
 /* =========================================================================
    牛熊速查：温度 0-100 + 六档仓位（#bullbear）
    ========================================================================= */
-var bbState = {loaded:false, timer:null, dim:null, data:null, hist:null, overlay:null};
+var bbState = {loaded:false, timer:null, dim:null, data:null, hist:null, overlay:null, contribOpen:false};
 // 信号灯与温度条配色：温度是独立语义（绿=冷→红=热），走跨主题恒定的
 // --bb-* 令牌，不随涨跌/强调色主题漂移
 var BB_LIGHT = {green:'var(--bb-cold)', lime:'var(--bb-mild)', yellow:'var(--bb-warm)',
@@ -10167,11 +10180,13 @@ function bbRenderDims(){
   if(mid.length) concl += '；' + mid.map(function(x){ return x.name; }).slice(0,4).join('/') + ' 等 ' + mid.length + ' 维处于中性';
   concl += '。贡献= (维度分−50)×权重。';
   h += '<div class="bbsec2"><div class="h"><span class="t">贡献解读</span><span class="sub">13 维按（维度分−50）×权重 拆成拉高 / 中性 / 压低三栏；点维度可下钻</span></div>' +
+    '<details class="bbcontrib-fold"' + (bbState.contribOpen ? ' open' : '') + '>' +
+    '<summary>▲ 拉高 ' + up.length + ' 维 · ● 中性 ' + mid.length + ' 维 · ▼ 压低 ' + dn.length + ' 维<span class="arr">展开/收起</span></summary>' +
     '<div class="bbcontrib">' +
     '<div class="bbcon up"><div class="hd"><span style="color:var(--up)">▲ 拉高</span><span class="n">' + up.length + ' 维</span></div><div class="items">' + chips(up) + '</div></div>' +
     '<div class="bbcon mid"><div class="hd"><span style="color:var(--tx3)">● 中性</span><span class="n">' + mid.length + ' 维</span></div><div class="items">' + chips(mid) + '</div></div>' +
     '<div class="bbcon dn"><div class="hd"><span style="color:var(--down)">▼ 压低</span><span class="n">' + dn.length + ' 维</span></div><div class="items">' + chips(dn) + '</div></div>' +
-    '</div><div class="bbconcl">' + esc(concl) + '</div></div>';
+    '</div></details><div class="bbconcl">' + esc(concl) + '</div></div>';
 
   // —— 13 维条形图 ——
   h += '<div class="bbsec2"><div class="h"><span class="t">13 维评分</span><span class="sub">红涨绿跌：红条=分数偏高/拉高温度，绿条=偏低/压低温度；中轴=50 分；右侧为较昨日 delta' +
@@ -10231,6 +10246,8 @@ function bbBindDims(){
   });
   var cl = $('bbDrillClose');
   if(cl) cl.addEventListener('click', function(){ bbState.dim = null; bbRefreshDims(); });
+  var fold = root.querySelector('.bbcontrib-fold');
+  if(fold) fold.addEventListener('toggle', function(){ bbState.contribOpen = !!fold.open; });
   if(bbState.dim) bbDrawDrill();
 }
 
