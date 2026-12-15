@@ -116,7 +116,7 @@ def main():
     r = bb._check("测试：", now=t1645, fetch=lag_fetch)
     ck("上游仍为 12-14 → pending，不落 12-15",
        r["result"] == "pending" and fs.get(bb.K_LAST_TRY, "") != "2026-12-15", r)
-    ck("pending 消息含 12-14/重试次数", "仍为 2026-12-14" in r["message"] and "1/6" in r["message"], r["message"])
+    ck("pending 消息含 12-14/重试次数", "仍为 2026-12-14" in r["message"] and ("1/%d" % bb.MAX_TRIES) in r["message"], r["message"])
     s = bb.status(now=t1700)
     ck("status：当日未落库 stale=True 且给出「温度数据截至 12-14」",
        s["stale"] is True and "12-14" in s["alert"] and s["expected_date"] == "2026-12-15", s)
@@ -125,10 +125,10 @@ def main():
     # 4) 第二次仍滞后 → tries=2；满 6 次 → status state=failed
     for i in range(2, bb.MAX_TRIES + 1):
         r = bb._check("测试：", now=t1700, fetch=lag_fetch)
-    ck("重试计数累加并封顶告警", r["result"] == "pending" and "6/6" in r["message"], r["message"])
-    ck("满 6 次后仍不写死终态", fs.get(bb.K_LAST_TRY, "") != "2026-12-15")
+    ck("重试计数累加并封顶告警", r["result"] == "pending" and ("%d/%d" % (bb.MAX_TRIES, bb.MAX_TRIES)) in r["message"], r["message"])
+    ck("满额后仍不写死终态", fs.get(bb.K_LAST_TRY, "") != "2026-12-15")
     s = bb.status(now=t1700)
-    ck("满 6 次 status.state=failed 且 alert 提示", s["state"] == "failed" and s["tries_today"] == 6, s)
+    ck("窗口用尽 status.state=failed 且 alert 含下次自动重试时间", s["state"] == "failed" and s["tries_today"] == bb.MAX_TRIES and "2026-12-16 16:45" in s["alert"], s)
 
     # 5) 上游推进到 12-15 → 落库，带 details_json 13 维
     fs.d[bb.K_STATUS] = ""     # 清掉当天计数，模拟新一轮

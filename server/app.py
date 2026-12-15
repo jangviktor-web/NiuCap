@@ -3601,6 +3601,18 @@ def api_bullbear():
         hist = {"items": []}
     items = hist.get("items") or []
     storage = bb.status(last_items=items)
+    # 接口自愈：重试窗口用尽后上游才发布当日画像 → 页面请求触发的补落库（节流 2 分钟，不伪造）
+    if (storage.get("stale") and data.get("date")
+            and data.get("date") >= (storage.get("expected_date") or "")
+            and data.get("date") > (storage.get("last_date") or "")):
+        try:
+            hr = bb.maybe_heal()
+            if hr.get("result") == "saved":
+                hist = bb.history(365)
+                items = hist.get("items") or []
+                storage = bb.status(last_items=items)
+        except Exception as _he:
+            print(f"[bullbear] 接口自愈异常：{type(_he).__name__}: {_he}")
     # 数据接口 stale 口径：上游 date < 期望日 或 当日未落库 都算 stale（保留原字段语义）
     data["upstream_stale"] = bool(data.get("stale"))
     data["stale"] = bool(data.get("stale") or storage.get("stale"))
@@ -3612,6 +3624,22 @@ def api_bullbear():
     data["similar"] = bb.similar_temp(sc, items)
     data["pct_rank"] = (data["history_stats"].get("details") or {}).get("pct_rank")
     data["pct_rank_n"] = (data["history_stats"].get("details") or {}).get("sample_n")
+    # 实时参考（未落库）：上游已发布当日画像、落库仍是前一日时，单独给出按实时分重算的 delta/分位，
+    # 避免大数字（实时）与 delta/分位（落库口径，不同分数基期）混排
+    det = (data["history_stats"].get("details") or {})
+    live_stats = None
+    if (sc is not None and data.get("date") and det.get("date")
+            and data["date"] > det["date"] and det.get("score") is not None):
+        vals = [float(x["score"]) for x in items if x.get("score") is not None]
+        live_stats = {
+            "date": data["date"], "score": float(sc),
+            "base_date": det.get("date"), "base_score": det.get("score"),
+            "delta": round(float(sc) - float(det["score"]), 1),
+            "pct_rank": (round(sum(1 for v in vals if v < float(sc)) / len(vals), 4) if vals else None),
+            "sample_n": len(vals),
+            "note": "上游已发布当日画像但尚未落库的实时参考值（delta 为相对落库前一日，分位按实时分对已落库样本重算）",
+        }
+    data["live_stats"] = live_stats
     try:
         import sqlite3 as _sq
         conn = _sq.connect(store.DB_PATH, timeout=15.0)
@@ -3632,6 +3660,7 @@ def api_bullbear():
         "fear_greed": fg,
         "storage": storage,
         "history_stats": data["history_stats"],
+        "live_stats": data["live_stats"],
         "dims13": data["dims13"],
         "similar": data["similar"],
         "auto_update": bb.schedule_info(),

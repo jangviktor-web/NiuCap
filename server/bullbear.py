@@ -451,9 +451,22 @@ K_LAST_TRY = "bullbear_last_try"    # 当日得到终态（落库 / 非交易日
 K_STATUS = "bullbear_last_status"   # 最近一次任务快照（JSON）：上次检查时间/结果/下次重试
 BJ_TZ = _dt.timezone(_dt.timedelta(hours=8))
 RETRY_EVERY = 600        # 16:45 后未查到当日画像时，每 10 分钟重试
-MAX_TRIES = 6            # 16:45 起最多 6 次（16:45~17:35）；仍无则告警，人工/下次重启补
+RETRY_UNTIL = "22:30"    # 重试窗口终点：上游通常 18:00~21:00 才重算发布，6 次(至 17:35)不够
 _bb_thread = None
 _bb_stop = threading.Event()
+
+
+def _retry_until() -> str:
+    return os.environ.get("TICK_BULLBEAR_UNTIL", RETRY_UNTIL)
+
+
+def _slots(run_at: str, until: str) -> int:
+    hh, mm = (int(x) for x in run_at.split(":"))
+    uh, um = (int(x) for x in until.split(":"))
+    return max(1, (uh * 60 + um - hh * 60 - mm) // (RETRY_EVERY // 60) + 1)
+
+
+MAX_TRIES = _slots(os.environ.get("TICK_BULLBEAR_AT", "16:45"), _retry_until())  # 16:45~22:30 → 35 次
 
 
 def _bj_now(ts: Optional[float] = None) -> _dt.datetime:
@@ -622,18 +635,24 @@ def status(now: Optional[_dt.datetime] = None, last_items: Optional[List[Dict[st
     last_date = last.get("date") or ""
     run = _read_status()
     hh, mm = (int(x) for x in _run_at().split(":"))
+    uh, um = (int(x) for x in _retry_until().split(":"))
     start_at = t.replace(hour=hh, minute=mm, second=0, microsecond=0)
+    until_at = t.replace(hour=uh, minute=um, second=0, microsecond=0)
     # 交易日过 16:45 后当日未落库 → stale
     due_missing = bool(due and last_date < exp)
     # 周末/节假日：最近交易日已有快照就不算缺（显示「温度截至周五」即可）
     non_trade_ok = (not _is_trading_day(t.date())) and last_date >= exp
     if due_missing:
         tries = int(run.get("tries") or 0) if (run.get("local_date") == t.date().isoformat()) else 0
-        retry_at = None
-        if tries < MAX_TRIES:
-            last_try = float(run.get("last_try") or 0)
-            retry_at = max(start_at.timestamp(), last_try + RETRY_EVERY) if last_try else start_at.timestamp()
-        state = "stale" if tries < MAX_TRIES else "failed"
+        last_try = float(run.get("last_try") or 0)
+        cand = max(start_at.timestamp(), last_try + RETRY_EVERY) if last_try else start_at.timestamp()
+        if tries < MAX_TRIES and cand <= until_at.timestamp():
+            state = "stale"
+            retry_at = cand
+        else:
+            # 当日重试窗口（16:45~22:30）已用尽：告警里明确写出下一次自动重试时点
+            state = "failed"
+            retry_at = _next_auto_retry(t).timestamp()
     else:
         state = "ok"
         retry_at = None
@@ -649,6 +668,7 @@ def status(now: Optional[_dt.datetime] = None, last_items: Optional[List[Dict[st
         "non_trade_day": not _is_trading_day(t.date()),
         "run_at": _run_at(),
         "retry_every_sec": RETRY_EVERY,
+        "retry_until": _retry_until(),
         "max_tries": MAX_TRIES,
         "tries_today": int(run.get("tries") or 0) if (run.get("local_date") == t.date().isoformat()) else 0,
         "last_result": run.get("result") or "",
@@ -661,7 +681,8 @@ def status(now: Optional[_dt.datetime] = None, last_items: Optional[List[Dict[st
         "alert": (
             (f"温度数据截至 {last_date or '—'}，非当日（应为 {exp}）。"
              + (f" {run.get('message') or ''}" if run.get("message") else "")
-             + (" 已重试满 %d 次仍未落库，等待下一轮/人工补跑" % MAX_TRIES if state == "failed" else ""))
+             + ((f" 重试 {MAX_TRIES} 次仍未落库（窗口 {_run_at()}~{_retry_until()} 已结束），"
+                 f"下次自动重试 {_fmt(retry_at)}") if state == "failed" else ""))
         ) if due_missing else "",
         "note": ("温度数据截至 %s 日" % (last_date[5:] if len(last_date) >= 10 else (last_date or "—"))) if due_missing else "",
     }
@@ -736,12 +757,44 @@ def run_once(now: Optional[_dt.datetime] = None, fetch=None, save=None) -> Dict[
     return _check("手动补跑：", now=now, fetch=fetch, save=save)
 
 
+K_HEAL_AT = "bullbear_heal_at"
+HEAL_EVERY = 120     # 接口自愈节流：2 分钟内最多补跑一次
+
+
+def maybe_heal(now: Optional[_dt.datetime] = None, fetch=None, save=None) -> Dict[str, Any]:
+    """接口自愈：当日重试窗口用尽后上游才发布画像时，被页面请求触发补落库（节流 2 分钟）。
+
+    只补「上游已给到 >= 期望日期」的情况；上游仍滞后时 _check 返回 pending，不伪造。
+    """
+    import store as _st
+    try:
+        last = float(_st.meta_get(K_HEAL_AT, "0") or 0)
+    except Exception:
+        last = 0.0
+    if time.time() - last < HEAL_EVERY:
+        return {"ok": False, "result": "throttled", "message": "自愈节流中"}
+    try:
+        _st.meta_set(K_HEAL_AT, str(time.time()))
+    except Exception:
+        pass
+    return _check("接口自愈：", now=now, fetch=fetch, save=save)
+
+
 def _seconds_to(now: _dt.datetime, hhmm: str) -> float:
     hh, mm = (int(x) for x in hhmm.split(":"))
     target = now.replace(hour=hh, minute=mm, second=0, microsecond=0)
     if target <= now:
         return 0.0
     return (target - now).total_seconds()
+
+
+def _next_auto_retry(now: _dt.datetime) -> _dt.datetime:
+    """下一次自动检查时点：今天还没到 run_at（且是交易日）→ 今天 run_at；否则下一交易日 run_at。"""
+    hh, mm = (int(x) for x in _run_at().split(":"))
+    if _is_trading_day(now.date()) and (now.hour, now.minute) < (hh, mm):
+        return now.replace(hour=hh, minute=mm, second=0, microsecond=0)
+    nd = _next_trade_day(now.date())
+    return _dt.datetime(nd.year, nd.month, nd.day, hh, mm, tzinfo=BJ_TZ)
 
 
 def start_daily() -> bool:
@@ -786,8 +839,12 @@ def start_daily() -> bool:
                     continue
                 run = _read_status()
                 tries = int(run.get("tries") or 0) if run.get("local_date") == now.date().isoformat() else 0
-                if tries >= MAX_TRIES:
-                    _bb_stop.wait(1800)
+                uh, um = (int(x) for x in _retry_until().split(":"))
+                if (now.hour, now.minute) > (uh, um) or tries >= MAX_TRIES:
+                    # 当日窗口用尽：等到下一次自动检查时点（下一交易日 run_at），期间每 30 分钟醒来兜底
+                    nxt = _next_auto_retry(now)
+                    wait = max(30.0, min((nxt - now).total_seconds(), 1800.0))
+                    _bb_stop.wait(wait)
                     continue
                 # 距上次尝试不足 RETRY_EVERY 就等
                 last = float(run.get("last_try") or 0)
@@ -814,11 +871,13 @@ def schedule_info() -> Dict[str, Any]:
     return {
         "run_at": _run_at(),
         "retry_every_sec": RETRY_EVERY,
+        "retry_until": _retry_until(),
         "max_tries": MAX_TRIES,
         "timezone": "Asia/Shanghai",
-        "text": (f"交易日收盘后 {_run_at()} 起检查落库；上游画像未更新（仍为前一日）时"
-                 f"每 {RETRY_EVERY // 60} 分钟重试、最多 {MAX_TRIES} 次；"
-                 f"当日未落库接口保留 stale 并在页面告警"),
+        "text": (f"交易日收盘后 {_run_at()}~{_retry_until()} 检查落库；上游画像未更新（仍为前一日）时"
+                 f"每 {RETRY_EVERY // 60} 分钟重试（共 {MAX_TRIES} 次）；"
+                 f"窗口结束仍未落库则在页面告警并写明下次自动重试时间（下一交易日 {_run_at()}）；"
+                 f"上游随后发布时页面请求会触发的自愈补落库"),
     }
 
 

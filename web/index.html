@@ -1034,6 +1034,7 @@ tbody tr:hover{background:var(--line2)}
   font-size:12px;line-height:1.6;background:var(--warn-bg);border:1px solid var(--warn-line);color:var(--warn-on)}
 .bbalert .badge{font-weight:700;white-space:nowrap}
 .bbalert .hint{color:var(--tx2);flex:1;min-width:0}
+.bbalert .retry{font-size:11.5px;font-weight:650;color:var(--tx);white-space:nowrap}
 .bbhero2{display:grid;grid-template-columns:minmax(220px,1.05fr) minmax(0,1.2fr);gap:16px;align-items:stretch;margin-top:12px}
 .bbgauge{display:flex;align-items:center;gap:16px;padding:14px 16px;border-radius:12px;background:var(--bg2);border:1px solid var(--line2);position:relative}
 .bbgauge .num{font-size:56px;font-weight:800;line-height:1;font-variant-numeric:tabular-nums;letter-spacing:-2px}
@@ -10350,33 +10351,60 @@ function loadBullbear(){
     var st = (r && r.storage) || {};
     var hs = (r && r.history_stats && r.history_stats.details) || {};
     var fg = (r && r.fear_greed) || {};
+    var live = (r && r.live_stats) || null;
+    // 上游已发布当日画像但本地未落库（重试窗口用尽/刚发布）：大数字=实时值，徽标标「实时·未落库」，
+    // delta/分位改用按实时分重算的 live_stats，不再拿落库前一日 55.4 口径的 delta/分位与 53.3 并排
+    var liveOnly = !!(live && live.date && hs.date && live.date > hs.date);
     var stale = !!d.stale;
-    var staleTxt = stale ? ('温度截至 ' + String(d.date || '—').slice(5) + '·非当日') : '';
+    var staleDate = liveOnly ? hs.date : (d.date || hs.date || '—');
+    var staleTagTxt = liveOnly ? ('实时·未落库（落库截至 ' + esc(String(hs.date || '—').slice(5)) + '）')
+      : ('温度截至 ' + esc(String(staleDate || '—').slice(5)) + '·非当日');
     meta.innerHTML = (d.date ? esc(d.date) + ' · ' : '') +
       '覆盖 ' + (d.coverage ? d.coverage.have + '/' + d.coverage.total : '—') + ' 维' +
       (d.reweighted ? ' <span class="ktag" title="部分维度缺数，权重已按比例摊给其余类别，分数构成与常态不同">权重已重分配</span>' : '') +
-      (stale ? ' <span class="bbstale" id="bbStaleTag" title="' + esc(st.alert || ('温度数据截至 ' + d.date + '，非当日')) + '">温度截至 ' + esc(String(d.date || '—').slice(5)) + '·非当日</span>' : '');
+      (stale ? ' <span class="bbstale" id="bbStaleTag" title="' + esc(st.alert || ((liveOnly ? '上游实时 ' + live.date + ' 画像 ' + Number(live.score).toFixed(1) + ' 尚未落库' : '温度数据截至 ' + staleDate + '，非当日'))) + '">' + staleTagTxt + '</span>' : '');
 
     var h = '';
     if(stale){
-      h += '<div class="bbalert" id="bbStaleAlert" title="' + esc(st.alert || '') + '"><span class="badge">⚠ 温度数据截至 ' + esc(d.date || '—') + ' 日（非当日）</span>' +
-        '<span class="hint">' + esc(st.alert || ('应落库 ' + (st.expected_date || '当日') + '；上游 13 维画像收盘后重算滞后时本地每 10 分钟重试至落库。')) +
-        (st.next_retry_at_str ? ' · 下次重试 ' + esc(st.next_retry_at_str.slice(11, 16)) : '') +
-        '</span></div>';
+      var alertBadge = liveOnly
+        ? ('⚠ 温度落库截至 ' + esc(hs.date || '—') + ' 日（非当日）· 上游 ' + esc(live.date) + ' 实时 ' + Number(live.score).toFixed(1) + ' 未落库')
+        : ('⚠ 温度数据截至 ' + esc(staleDate) + ' 日（非当日）');
+      var alertHint = st.alert || ('应落库 ' + (st.expected_date || '当日') + '；上游 13 维画像收盘后重算滞后时本地每 10 分钟重试至落库。');
+      if(liveOnly && !/未落库/.test(alertHint)){
+        alertHint += ' 上游 ' + live.date + ' 实时 ' + Number(live.score).toFixed(1) + ' 尚未落库（delta/分位已按实时分重算，仅参考）。';
+      }
+      // 「下次自动重试」单独成行（手机端 hint 会被截断 3 行，不能把关键时间埋在 hint 里）
+      var retryTxt = st.next_retry_at_str ? st.next_retry_at_str.slice(5, 16) : '';
+      var ri = alertHint.indexOf('下次自动重试');
+      if(ri >= 0){
+        retryTxt = alertHint.slice(ri + 6).trim();
+        alertHint = alertHint.slice(0, ri).replace(/[，。·;；\s]+$/, '');
+      }
+      h += '<div class="bbalert" id="bbStaleAlert" title="' + esc(st.alert || '') + '"><span class="badge">' + alertBadge + '</span>' +
+        '<span class="hint">' + esc(alertHint) + '</span>' +
+        (retryTxt ? '<span class="retry">下次自动重试 ' + esc(retryTxt) + '</span>' : '') +
+        '</div>';
     }
+    var deltaVal = liveOnly ? live.delta : hs.delta;
+    var prevDate = liveOnly ? live.base_date : hs.prev_date;
+    var pctVal = liveOnly ? live.pct_rank : hs.pct_rank;
+    var sampleN = liveOnly ? live.sample_n : hs.sample_n;
     // —— 首屏大仪表 ——
     h += '<div class="bbhero2">' +
       '<div class="bbgauge">' +
         '<div><div class="num">' + Number(d.score).toFixed(1) + '<small>/100</small></div>' +
-        '<div class="dline">' + (stale ? '<span class="bbstale">温度截至 ' + esc(String(d.date || '—').slice(5)) + '·非当日</span>' : '') + '</div></div>' +
+        '<div class="dline">' + (stale ? '<span class="bbstale">' + staleTagTxt + '</span>' : '') + '</div></div>' +
         '<div class="meta">' +
           '<span class="band"><span class="bblight ' + b.light + '" style="background:' + lc + '"></span>' + esc(b.name) +
           ' <span style="font-size:11px;font-weight:400;color:var(--tx3)">' + esc(b.note || '') + '</span></span>' +
-          '<span class="d">' + bbDeltaHTML(hs.delta) +
-            (hs.prev_date ? '<span style="color:var(--tx3)">（' + esc(String(hs.prev_date).slice(5)) + '）</span>' : '') +
+          '<span class="d">' + bbDeltaHTML(deltaVal) +
+            (prevDate ? '<span style="color:var(--tx3)">（' + (liveOnly ? '较落库 ' : '') + esc(String(prevDate).slice(5)) + '）</span>' : '') +
           '</span>' +
-          '<span class="q">历史分位 <b style="color:var(--tx)">' + (hs.pct_rank == null ? '—' : (hs.pct_rank * 100).toFixed(0) + '%') + '</b>' +
-            '（已落库 ' + (hs.sample_n || 0) + ' 天样本，严格小于口径' + (hs.sample_start ? '；' + esc(hs.sample_start) + '~' + esc(hs.sample_end) : '') + '）</span>' +
+          '<span class="q">历史分位 <b style="color:var(--tx)">' + (pctVal == null ? '—' : (pctVal * 100).toFixed(0) + '%') + '</b>' +
+            (liveOnly
+              ? '（按实时 ' + Number(live.score).toFixed(1) + ' 重算；样本为已落库 ' + (sampleN || 0) + ' 天，严格小于口径' + (hs.sample_start ? '；' + esc(hs.sample_start) + '~' + esc(hs.sample_end) : '') + '）'
+              : '（已落库 ' + (sampleN || 0) + ' 天样本，严格小于口径' + (hs.sample_start ? '；' + esc(hs.sample_start) + '~' + esc(hs.sample_end) : '') + '）') +
+          '</span>' +
         '</div>' +
       '</div>' +
       '<div class="bbmain">' +
@@ -10388,7 +10416,7 @@ function loadBullbear(){
         '<div class="bbpos2">模型参考仓位 <b>' + esc(b.pos_text) + '</b> · ' + esc(b.note || '') +
           '<div class="note">' + BB_POS_RULING + '（复盘页同口径）</div></div>' +
         '<div class="bbtwo">' +
-          '<div class="bbcard2"><div class="k">📈 40 日区间' + (hs.window_n ? '<span style="color:var(--tx3)">（' + hs.window_n + ' 天）</span>' : '') + '</div>' +
+          '<div class="bbcard2"><div class="k">📈 40 日区间' + (hs.window_n ? '<span style="color:var(--tx3)">（' + hs.window_n + ' 天' + (hs.sample_end ? '，已落库至 ' + esc(String(hs.sample_end).slice(5)) : '') + '）</span>' : '') + '</div>' +
             '<div class="v">均值 ' + bbFmt(hs.window_mean, 1) + '</div>' +
             '<div class="s">' + (hs.window_high ? '峰 ' + bbFmt(hs.window_high.score, 1) + '（' + esc(String(hs.window_high.date || '').slice(5)) + '）' : '') +
             (hs.window_low ? ' · 谷 ' + bbFmt(hs.window_low.score, 1) + '（' + esc(String(hs.window_low.date || '').slice(5)) + '）' : '') + '</div></div>' +
