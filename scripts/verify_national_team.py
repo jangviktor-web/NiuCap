@@ -154,16 +154,21 @@ def main():
         # 5b) 自动刷新时间窗（北京时间）
         from datetime import datetime, timezone, timedelta
         bj = timezone(timedelta(hours=8))
-        win_cases = {"07:59": False, "08:00": True, "10:00": True, "10:01": False,
-                     "12:00": True, "15:59": True, "16:00": True, "16:59": True,
-                     "17:00": False, "23:00": True, "23:59": True, "00:00": False}
+        win_cases = {"07:59": False, "08:00": False, "10:00": False,
+                     "12:00": False, "15:59": False, "16:00": True, "16:30": True,
+                     "16:59": True, "17:00": False, "23:00": False, "00:00": False}
         bad_win = []
         for hm, exp in win_cases.items():
             h, m = map(int, hm.split(":"))
             got = nt.in_window(datetime(2026, 12, 15, h, m, tzinfo=bj))
             if got != exp:
                 bad_win.append((hm, exp, got))
-        ck("自动刷新时间窗：08-10 / 12-15:59 / 16 / 23（北京时间）", not bad_win, bad_win)
+        ck("自动刷新时间窗：仅交易日收盘后 16:00~16:59（北京时间）", not bad_win, bad_win)
+        ck("自动刷新等待：15:00 距 16:00 窗口 = 3600 秒",
+           nt.seconds_until_window(datetime(2026, 12, 15, 15, 0, tzinfo=bj)) == 3600)
+        ck("交易日判断：周二 12-15 是交易日，周日 12-13 非交易日",
+           nt.is_trading_day(datetime(2026, 12, 15, 16, 5, tzinfo=bj)) is True and
+           nt.is_trading_day(datetime(2026, 12, 13, 16, 5, tzinfo=bj)) is False)
 
         # 5c) 自动刷新后看板旧磁盘快照必须失效（否则页面继续显示旧数据）
         meta_lr = float(nt._load_meta().get("last_refresh") or 0)

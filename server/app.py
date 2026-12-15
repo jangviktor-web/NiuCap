@@ -247,26 +247,29 @@ def startup():
             time.sleep(3600)
 
     def _national_team_loop():
-        """国家队 ETF 申赎追踪守卫：每 10 分钟查一次，仅在发布窗口内动作。
+        """国家队 ETF 申赎追踪守卫：仅在交易日收盘后 16:00~16:59 刷新。
 
-        官方份额是 T+1 次日发布（今日收盘份额明早才出），对齐参考项目节奏：
-        08:00~10:00 主抓 + 12:00~15:59/16:00~16:59/23:00~23:59 兜底（北京时间）。
-        refresh 内部按「应有数据日」幂等，同一交易日只真正拉一次；
-        窗口外直接跳过，不空跑打源。
+        启动后不再每 10 分钟空转，而是休眠到下一个交易日 16:00；窗口内
+        每 30 分钟检查一次（refresh 内部 25 分钟节流），最多补抓 2 次。
+        refresh 按「应有数据日」幂等，已是最新则直接跳过，不打上游。
         """
-        time.sleep(45)
+        time.sleep(5)
         while True:
             try:
                 import national_team as _nt
                 if _nt.in_window():
-                    rec = _nt.refresh()
-                    if rec:
-                        print(f"[national_team] 已刷新：份额日期至 {rec['last_date']}，"
-                              f"沪深齐备至 {rec.get('covered_date') or rec['last_date']}"
-                              f"（+{rec['shares_added']} 格）")
+                    if _nt.is_trading_day():
+                        rec = _nt.refresh()
+                        if rec:
+                            print(f"[national_team] 已刷新：份额日期至 {rec['last_date']}，"
+                                  f"沪深齐备至 {rec.get('covered_date') or rec['last_date']}"
+                                  f"（+{rec['shares_added']} 格）")
+                    time.sleep(1800)       # 窗口内最多再看一次（16:00 / 16:30）
+                else:
+                    time.sleep(_nt.seconds_until_window())
             except Exception as e:
                 print(f"[national_team] 刷新失败（下一轮再试）：{e}")
-            time.sleep(600)
+                time.sleep(600)
 
     def _limitup_loop():
         """连板数据预热：收盘后（>=15:10）或非交易日把当日梯队算好落盘。

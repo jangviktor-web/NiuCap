@@ -96,19 +96,16 @@ CAT_INDEX = {
 }
 HOT = 10           # 明细矩阵最近交易日数
 # 官方份额是「T+1 次日发布」：今日收盘份额要到明早才公布。
-# 刷新窗口对齐参考项目 GitHub Actions 的真实节奏：
-#   早盘 08:00~09:30 主抓（覆盖次日发布），16:00 / 23:00 兜底。
-# 早于 WINDOW_START 或落在两个窗口之间不刷，避免空跑打源。
-WINDOW_START = "08:00"
-WINDOW_END = "10:00"
-# 兜底是「小时区间」不是精确分钟：守卫线程的检查时刻分钟偏移随机，
-# 精确匹配 "16:00"/"23:00" 几乎永远撞不上（2026-12-11 排查确认）。
-FALLBACK_TIMES = ("12:00", "16:00", "23:00")
-FALLBACK_RANGES = (("12:00", "15:59"), ("16:00", "16:59"), ("23:00", "23:59"))
+# 2026-12-15 用户反馈 10 分钟轮询过频 → 改为仅在交易日收盘后 16:00~16:59
+# 刷新窗口检查一次（窗口内 25 分钟节流最多补抓 2 次），其余时间线程休眠到下一个 16:00。
+WINDOW_START = "16:00"
+WINDOW_END = "16:59"
+FALLBACK_TIMES: tuple = ()
+FALLBACK_RANGES: tuple = ()
 # 官方份额按北京时间发布；显式 UTC+8，不依赖服务器本地时区。
 BJ_TZ = timezone(timedelta(hours=8))
 ATTEMPT_GAP = 25 * 60   # 数据未发布时同窗口内重试的最小间隔（秒）
-COLLECT_AFTER = WINDOW_START   # 兼容旧字段：对外仍说「早盘后自动刷新」
+COLLECT_AFTER = WINDOW_START   # 兼容旧字段：对外仍说「收盘后自动刷新」
 BOARD_TTL = 300    # 前端看板缓存 5 分钟
 
 _BOARD_CACHE: Dict[str, Any] = {"at": 0.0, "data": None}
@@ -675,11 +672,42 @@ def _now_bj(now: Optional[datetime] = None) -> datetime:
 
 
 def in_window(now: Optional[datetime] = None) -> bool:
-    """当前（北京时间）是否落在允许的刷新窗口（早盘主抓 / 下午与晚间兜底）。"""
+    """当前（北京时间）是否落在允许的刷新窗口（交易日收盘后 16:00~16:59）。"""
     hm = _now_bj(now).strftime("%H:%M")
     if WINDOW_START <= hm <= WINDOW_END:
         return True
     return any(lo <= hm <= hi for lo, hi in FALLBACK_RANGES)
+
+
+def is_trading_day(now: Optional[datetime] = None) -> bool:
+    """按缓存交易日历判断今天是否交易日（日历缺失时退化为周一~周五）。"""
+    t = _now_bj(now)
+    cache = _load(SHARES_PATH, {"shares": {}})
+    cal = _trade_days(cache)
+    ds = t.strftime("%Y%m%d")
+    if cal:
+        return ds in cal
+    return t.weekday() < 5
+
+
+def seconds_until_window(now: Optional[datetime] = None) -> int:
+    """距离下一个刷新窗口（北京时间 16:00）的秒数；窗口内返回 0。"""
+    t = _now_bj(now)
+    if in_window(t):
+        return 0
+    hh, mm = int(WINDOW_START[:2]), int(WINDOW_START[3:5])
+    target = t.replace(hour=hh, minute=mm, second=0, microsecond=0)
+    if target <= t:
+        target = target + timedelta(days=1)
+    # 跳过非交易日，直接等到下一个交易日 16:00
+    for _ in range(40):
+        cache = _load(SHARES_PATH, {"shares": {}})
+        cal = _trade_days(cache)
+        ds = target.strftime("%Y%m%d")
+        if (ds in cal) if cal else (target.weekday() < 5):
+            break
+        target = target + timedelta(days=1)
+    return max(1, int((target - t).total_seconds()))
 
 
 def _expected_date(cache: Dict[str, Any], today: Optional[datetime] = None) -> str:
@@ -1138,7 +1166,7 @@ def status() -> Dict[str, Any]:
         "targets": len(TARGETS),
         "base23": len(BASE23),
         "last_refresh": meta.get("last_refresh", 0),
-        "schedule": "每交易日 08:00~10:00 主抓（12:00~15:59 / 16:00~16:59 / 23:00~23:59 兜底，北京时间）· 按应有数据日幂等",
+        "schedule": "交易日收盘后 16:00~16:59 自动刷新（北京时间）· 按应有数据日幂等 · 窗口内最多补抓 2 次",
         "window": WINDOW_START + "~" + WINDOW_END,
         "fallback": list(FALLBACK_TIMES),
         "in_window": in_window(),
