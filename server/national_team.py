@@ -259,48 +259,66 @@ def _fetch_shares_incremental(cache: Dict[str, Any]) -> int:
     # 自 12-04 起全部断更（每日只剩沪市 21 只），故引入通达信作首选。
     latest = max(hist) if hist else ""
     need = [c for c, _, m, _ in TARGETS if m == "sz"]
-    # 深市：优先通达信（一次拉全 14 只，带份额日期）；不可用时退交易所快照/东财 f84。
-    tdx_map = _fetch_tdx_shares(need, hist, cache)
-    if tdx_map:
-        for code, (v, d) in tdx_map.items():
-            # d 已在 _fetch_tdx_shares 里校准到真实交易日
-            tgt = d or latest
-            if not tgt or not _is_trade_day(cache, tgt):
+    # 深市：首选深交所官方日频份额（区间批量，日期可靠），复刻参考项目思路；
+    # 失败时才退通达信（带日期反推） / 交易所快照 / 东财 f84。
+    sz_daily = _fetch_szse_daily(window)
+    if sz_daily:
+        for ds, mp in sz_daily.items():
+            if not mp:
                 continue
-            row = hist.setdefault(tgt, {})
-            old = row.get(code)
-            if old is not None and abs(old - v) <= max(1.0, v * 1e-6):
+            if cal and ds not in cal:
                 continue
-            row[code] = v
-            filled += 1
-    else:
-        # —— 兜底：交易所快照 / 东财 f84，均不带日期 ——
-        # 目标日取「应有数据日」（上一交易日）；仅当快照值与上一份额日不同才落库，
-        # 且一次写全 14 只（未变动的也写入当日，净买卖为 0，避免残缺日卡住覆盖判定）。
-        base_day = max((ds for ds in hist if any(c in hist[ds] for c in need)), default="")
-        prev = hist.get(base_day) or {}
-        sz_map = _fetch_szse_shares(need)      # 官方快照，{code: 份额}
-        vals: Dict[str, float] = {}
-        for code in need:
-            v = sz_map.get(code)
-            if v is None:
-                try:
-                    v = _fetch_em_share(code)  # 兜底：东财 f84
-                except Exception:
+            row = hist.setdefault(ds, {})
+            for code, v in mp.items():
+                if code not in need:
                     continue
-            if v:
-                vals[code] = v
-        if vals:
-            changed = [c for c, v in vals.items()
-                       if prev.get(c) is None
-                       or abs(v - prev[c]) > max(1.0, abs(prev[c]) * 1e-9)]
-            tgt = _snap_trade_day(cache, _expected_date(cache)) or latest
-            if changed and tgt and (not base_day or tgt >= base_day):
+                old = row.get(code)
+                if old is not None and abs(old - v) <= max(1.0, abs(old) * 1e-9):
+                    continue
+                row[code] = v          # 官方值覆盖历史错标值
+                filled += 1
+    else:
+        tdx_map = _fetch_tdx_shares(need, hist, cache)
+        if tdx_map:
+            for code, (v, d) in tdx_map.items():
+                # d 已在 _fetch_tdx_shares 里校准到真实交易日
+                tgt = d or latest
+                if not tgt or not _is_trade_day(cache, tgt):
+                    continue
                 row = hist.setdefault(tgt, {})
-                for code, v in vals.items():
-                    if row.get(code) != v:
-                        row[code] = v
-                        filled += 1
+                old = row.get(code)
+                if old is not None and abs(old - v) <= max(1.0, v * 1e-6):
+                    continue
+                row[code] = v
+                filled += 1
+        else:
+            # —— 兜底：交易所快照 / 东财 f84，均不带日期 ——
+            # 目标日取「应有数据日」（上一交易日）；仅当快照值与上一份额日不同才落库，
+            # 且一次写全 14 只（未变动的也写入当日，净买卖为 0，避免残缺日卡住覆盖判定）。
+            base_day = max((ds for ds in hist if any(c in hist[ds] for c in need)), default="")
+            prev = hist.get(base_day) or {}
+            sz_map = _fetch_szse_shares(need)      # 官方快照，{code: 份额}
+            vals: Dict[str, float] = {}
+            for code in need:
+                v = sz_map.get(code)
+                if v is None:
+                    try:
+                        v = _fetch_em_share(code)  # 兜底：东财 f84
+                    except Exception:
+                        continue
+                if v:
+                    vals[code] = v
+            if vals:
+                changed = [c for c, v in vals.items()
+                           if prev.get(c) is None
+                           or abs(v - prev[c]) > max(1.0, abs(prev[c]) * 1e-9)]
+                tgt = _snap_trade_day(cache, _expected_date(cache)) or latest
+                if changed and tgt and (not base_day or tgt >= base_day):
+                    row = hist.setdefault(tgt, {})
+                    for code, v in vals.items():
+                        if row.get(code) != v:
+                            row[code] = v
+                            filled += 1
     # 交易日历补全
     try:
         import akshare as ak
@@ -505,6 +523,68 @@ def _fetch_tdx_shares(need: List[str], hist: Dict[str, Any],
     if out:
         late = max(v[1] for v in out.values())
         print(f"[nat_team] 通达信深市份额 {len(out)}/{len(need)} 只，校准后最新至 {late}", flush=True)
+    return out
+
+
+def _fetch_szse_daily(dates: List[str]) -> Dict[str, Dict[str, float]]:
+    """深交所基金规模日频接口（scsj_fund_jjgm xlsx，支持日期区间批量）。
+
+    参考 wwww1998/national-team-etf-flow 的做法：用官方日频份额，而不是行情
+    快照（通达信 updated_date 会把周六/旧值标成新日期，导致日期漂移）。
+    返回 {YYYYMMDD: {code: 份额}}；失败返回 {}，由上层退旧快照/TDX 兜底。
+    """
+    ds_list = sorted({_int_date(d) for d in (dates or []) if _int_date(d)})
+    if not ds_list:
+        return {}
+    out: Dict[str, Dict[str, float]] = {}
+    want = {c for c, _, m, _ in TARGETS if m == "sz"}
+    try:
+        import io
+        import random
+        import warnings
+        import pandas as pd
+        url = "https://www.szse.cn/api/report/ShowReport"
+        headers = {
+            "Host": "www.szse.cn",
+            "Referer": "https://www.szse.cn/market/fund/volume/etf/index.html",
+            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+                          "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/132.0.0.0 Safari/537.36",
+        }
+        # 官方接口单次日期范围不能超过 6 个月；按 45 天切片
+        for i in range(0, len(ds_list), 40):
+            chunk = ds_list[i:i + 40]
+            s, e = chunk[0], chunk[-1]
+            params = {
+                "SHOWTYPE": "xlsx", "CATALOGID": "scsj_fund_jjgm", "TABKEY": "tab1",
+                "txtStart": f"{s[:4]}-{s[4:6]}-{s[6:8]}",
+                "txtEnd": f"{e[:4]}-{e[4:6]}-{e[6:8]}",
+                "jjlb": "ETF", "random": str(random.random()),
+            }
+            r = _retry(lambda: requests.get(url, params=params, headers=headers,
+                                            timeout=30), tries=2, gap=2)
+            r.raise_for_status()
+            with warnings.catch_warnings():
+                warnings.simplefilter("always")
+                df = pd.read_excel(io.BytesIO(r.content), engine="openpyxl",
+                                   dtype={"基金代码": str})
+            if df is None or not len(df):
+                continue
+            if "基金规模(份)" in df.columns:
+                df = df.rename(columns={"基金规模(份)": "基金份额"})
+            for _, row in df.iterrows():
+                dd = _int_date(row.get("日期"))
+                code = str(row.get("基金代码") or "").split(".")[0].zfill(6)
+                if not dd or code not in want:
+                    continue
+                try:
+                    v = float(str(row.get("基金份额") or "").replace(",", ""))
+                except Exception:
+                    continue
+                if v > 0:
+                    out.setdefault(dd, {})[code] = v
+    except Exception as e:
+        print(f"[nat_team] 深交所日频份额失败: {str(e)[:80]}", flush=True)
+        return {}
     return out
 
 
@@ -1052,7 +1132,7 @@ def status() -> Dict[str, Any]:
         "in_window": in_window(),
         "publish_lag": "T+1：深市份额次日发布，故沪深齐备日通常比沪市最新日晚一个交易日",
         "mode": "自动定时 + 手动补数（🔄 按钮 force 刷新）",
-        "source": "沪市=上交所逐日 · 深市=通达信 zongguben（带份额日期）· 兜底 深交所快照/东财 f84",
+        "source": "沪市=上交所逐日 · 深市=深交所官方日频份额（区间批量）· 兜底 通达信/交易所快照/东财 f84",
     }
 
 

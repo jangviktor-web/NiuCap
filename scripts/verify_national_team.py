@@ -44,7 +44,7 @@ def main():
 
         orig = {k: getattr(nt, k) for k in (
             "SHARES_PATH", "NAV_PATH", "BOARD_PATH", "KLINE_PATH",
-            "_fetch_eltdx_shares", "_fetch_pytdx_shares", "_fetch_szse_shares",
+            "_fetch_eltdx_shares", "_fetch_pytdx_shares", "_fetch_szse_shares", "_fetch_szse_daily",
             "_fetch_em_share", "_fetch_nav", "_fetch_kline", "_save_kline",
             "in_window", "_expected_date", "_meta_path", "BOARD_TTL")}
         nt.SHARES_PATH = sh_path
@@ -117,9 +117,15 @@ def main():
         fake_ak.tool_trade_date_hist_sina = lambda: _Cal()
         old_ak = sys.modules.get("akshare")
         sys.modules["akshare"] = fake_ak
+        official_calls = {"n": 0}
+        def _fake_szse_daily(dates):
+            official_calls["n"] += 1
+            return {"20261214": {c: v for c, (v, _d) in snap14.items()}}
+        nt._fetch_szse_daily = _fake_szse_daily
+        # 官方日频接口可用时不应再走通达信快照
+        nt._fetch_eltdx_shares = lambda need: (_ for _ in ()).throw(RuntimeError("不应调用 eltdx"))
+        nt._fetch_pytdx_shares = lambda need: (_ for _ in ()).throw(RuntimeError("不应调用 pytdx"))
         try:
-            nt._fetch_eltdx_shares = lambda need: snap10
-            nt._fetch_pytdx_shares = lambda need: snap14
             rec = nt.refresh(force=True)
         finally:
             if old_ak is not None:
@@ -128,6 +134,8 @@ def main():
                 sys.modules.pop("akshare", None)
         cache2 = json.load(open(sh_path, encoding="utf-8"))
         row14 = cache2["shares"].get("20261214") or {}
+        ck("refresh 走深交所官方日频接口（未回退通达信）",
+           official_calls["n"] == 1, official_calls)
         ck("refresh 返回 covered_date=20261214", rec and rec.get("covered_date") == "20261214", rec)
         ck("12-14 深市 14 只全部落库（含未变动）",
            all(c in row14 for c in sz) and len([c for c in row14 if c in sz]) == 14)
