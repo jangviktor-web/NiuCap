@@ -103,8 +103,8 @@ WINDOW_START = "08:00"
 WINDOW_END = "10:00"
 # 兜底是「小时区间」不是精确分钟：守卫线程的检查时刻分钟偏移随机，
 # 精确匹配 "16:00"/"23:00" 几乎永远撞不上（2026-12-11 排查确认）。
-FALLBACK_TIMES = ("16:00", "23:00")
-FALLBACK_RANGES = (("16:00", "16:59"), ("23:00", "23:59"))
+FALLBACK_TIMES = ("12:00", "16:00", "23:00")
+FALLBACK_RANGES = (("12:00", "15:59"), ("16:00", "16:59"), ("23:00", "23:59"))
 # 官方份额按北京时间发布；显式 UTC+8，不依赖服务器本地时区。
 BJ_TZ = timezone(timedelta(hours=8))
 ATTEMPT_GAP = 25 * 60   # 数据未发布时同窗口内重试的最小间隔（秒）
@@ -161,25 +161,76 @@ def _trade_days(cache: Dict[str, Any]) -> set:
     return set(days)
 
 
+def _is_trade_day(cache: Dict[str, Any], ds: str) -> bool:
+    ds = _int_date(ds)
+    if not ds:
+        return False
+    cal = _trade_days(cache)
+    if cal:
+        return ds in cal
+    try:
+        return datetime.strptime(ds, "%Y%m%d").weekday() < 5
+    except Exception:
+        return False
+
+
+def _snap_trade_day(cache: Dict[str, Any], ds: str) -> str:
+    """把任意日期对齐到 <= ds 的最近一个交易日（周末/节假日向前取）。"""
+    ds = _int_date(ds)
+    if not ds:
+        return ""
+    cal = sorted(_trade_days(cache))
+    if cal:
+        prev = [x for x in cal if x <= ds]
+        return prev[-1] if prev else ""
+    try:
+        d = datetime.strptime(ds, "%Y%m%d")
+    except Exception:
+        return ""
+    while d.weekday() >= 5:
+        d -= timedelta(days=1)
+    return d.strftime("%Y%m%d")
+
+
+def _purge_non_trade_rows(hist: Dict[str, Any], cache: Dict[str, Any]) -> List[str]:
+    """清理份额缓存里落在非交易日的脏行（例如 2026-12-12 周六）。"""
+    cal = _trade_days(cache)
+    if not cal:
+        return []
+    bad = [ds for ds in list(hist.keys()) if ds not in cal]
+    for ds in bad:
+        hist.pop(ds, None)
+    return bad
+
+
 # ---------------------------------------------------------------- 数据采集
 def _fetch_shares_incremental(cache: Dict[str, Any]) -> int:
-    """增量拉沪市份额（上交所逐日）+ 深市（东财 f84 快照兜底）。返回补入格数。"""
+    """增量拉沪市份额（上交所逐日）+ 深市（通达信，兜底交易所快照/东财）。返回补入格数。"""
     hist = cache.setdefault("shares", {})
     cal = _trade_days(cache)
+    # 2026-12-15：旧逻辑把通达信 20261212（周六）的脏日期直接落库，
+    # 既污染交易日序列，又让「按值反推日期」永远锚回周六，导致深市/看板停更。
+    bad = _purge_non_trade_rows(hist, cache)
+    if bad:
+        print(f"[nat_team] 清理非交易日份额行：{bad}", flush=True)
     today = _now_bj().replace(tzinfo=None)
-    # 只拉最近 12 个工作日（覆盖周末/晚发布），交易日过滤在非交易日兜底时放宽
+    # 只拉最近 12 个工作日（覆盖周末/晚发布）
     window = []
     d = today
     while len(window) < 12:
         ds = d.strftime("%Y%m%d")
-        if d.weekday() < 5 and (not cal or ds in cal or ds >= max(cal) if cal else True):
+        if d.weekday() < 5 and (not cal or ds in cal):
             window.append(ds)
         d -= timedelta(days=1)
-    # 沪市：官方逐日
+    # 沪市：官方逐日（已有完整 21 只的日期不再重复拉取/重复计数）
     filled = 0
+    sh_need = [c for c, _, m, _ in TARGETS if m == "sh"]
     try:
         import akshare as ak
         for ds in sorted(window):
+            row0 = hist.get(ds) or {}
+            if all(c in row0 for c in sh_need):
+                continue
             try:
                 df = _retry(lambda ds=ds: ak.fund_etf_scale_sse(date=ds), tries=2, gap=2)
             except Exception:
@@ -191,7 +242,12 @@ def _fetch_shares_incremental(cache: Dict[str, Any]) -> int:
                 if code not in KEEP:
                     continue
                 try:
-                    hist.setdefault(ds, {})[code] = float(row.get("基金份额"))
+                    v = float(row.get("基金份额"))
+                    dst = hist.setdefault(ds, {})
+                    old = dst.get(code)
+                    if old is not None and abs(old - v) <= max(1.0, abs(old) * 1e-9):
+                        continue
+                    dst[code] = v
                     filled += 1
                 except Exception:
                     pass
@@ -203,12 +259,13 @@ def _fetch_shares_incremental(cache: Dict[str, Any]) -> int:
     # 自 12-04 起全部断更（每日只剩沪市 21 只），故引入通达信作首选。
     latest = max(hist) if hist else ""
     need = [c for c, _, m, _ in TARGETS if m == "sz"]
-    tdx_map = _fetch_tdx_shares(need, hist)
+    # 深市：优先通达信（一次拉全 14 只，带份额日期）；不可用时退交易所快照/东财 f84。
+    tdx_map = _fetch_tdx_shares(need, hist, cache)
     if tdx_map:
         for code, (v, d) in tdx_map.items():
             # d 已在 _fetch_tdx_shares 里校准到真实交易日
             tgt = d or latest
-            if not tgt:
+            if not tgt or not _is_trade_day(cache, tgt):
                 continue
             row = hist.setdefault(tgt, {})
             old = row.get(code)
@@ -217,12 +274,13 @@ def _fetch_shares_incremental(cache: Dict[str, Any]) -> int:
             row[code] = v
             filled += 1
     else:
-        # —— 兜底：交易所快照 / 东财 f84，均不带日期，只能写 latest ——
-        prev = {}
-        for ds in sorted(hist):
-            if ds < latest and any(c in hist[ds] for c in need):
-                prev = hist[ds]
+        # —— 兜底：交易所快照 / 东财 f84，均不带日期 ——
+        # 目标日取「应有数据日」（上一交易日）；仅当快照值与上一份额日不同才落库，
+        # 且一次写全 14 只（未变动的也写入当日，净买卖为 0，避免残缺日卡住覆盖判定）。
+        base_day = max((ds for ds in hist if any(c in hist[ds] for c in need)), default="")
+        prev = hist.get(base_day) or {}
         sz_map = _fetch_szse_shares(need)      # 官方快照，{code: 份额}
+        vals: Dict[str, float] = {}
         for code in need:
             v = sz_map.get(code)
             if v is None:
@@ -230,14 +288,19 @@ def _fetch_shares_incremental(cache: Dict[str, Any]) -> int:
                     v = _fetch_em_share(code)  # 兜底：东财 f84
                 except Exception:
                     continue
-            if not v:
-                continue
-            p = prev.get(code)
-            # 快照与上一交易日完全相同 → 未滚动，跳过，避免伪造新交易日
-            if p and abs(v - p) <= max(1.0, p * 1e-9):
-                continue
-            hist.setdefault(latest, {})[code] = v
-            filled += 1
+            if v:
+                vals[code] = v
+        if vals:
+            changed = [c for c, v in vals.items()
+                       if prev.get(c) is None
+                       or abs(v - prev[c]) > max(1.0, abs(prev[c]) * 1e-9)]
+            tgt = _snap_trade_day(cache, _expected_date(cache)) or latest
+            if changed and tgt and (not base_day or tgt >= base_day):
+                row = hist.setdefault(tgt, {})
+                for code, v in vals.items():
+                    if row.get(code) != v:
+                        row[code] = v
+                        filled += 1
     # 交易日历补全
     try:
         import akshare as ak
@@ -338,55 +401,111 @@ def _fetch_pytdx_shares(need: List[str]) -> Dict[str, tuple]:
     return out
 
 
-def _fetch_tdx_shares(need: List[str], hist: Dict[str, Any]) -> Dict[str, tuple]:
+def _tdx_close(a: float, b: float) -> bool:
+    return abs(a - b) <= max(1.0, abs(b) * 1e-6)
+
+
+def _tdx_match_prev(hist: Dict[str, Any], cache: Optional[Dict[str, Any]],
+                    code: str, v: float, cand: str) -> str:
+    """在 cand 及之前找该份额值所属的交易日；找不到对应旧值则认 cand。"""
+    cur = (hist.get(cand) or {}).get(code)
+    if cur is not None and _tdx_close(cur, v):
+        return cand
+    for pd_ in reversed([x for x in sorted(hist) if x < cand]):
+        if cache is not None and not _is_trade_day(cache, pd_):
+            continue
+        pv = (hist.get(pd_) or {}).get(code)
+        if pv is None:
+            continue
+        if _tdx_close(pv, v):
+            return pd_
+        break       # 最近一个前日有值但不等 → 不是滞后数据，认 cand
+    return cand
+
+
+def _tdx_settle_date(hist: Dict[str, Any], code: str, v: float, d: str,
+                     cache: Optional[Dict[str, Any]] = None) -> str:
+    """用「份额值 + 真实交易日历」反推这条快照真正属于哪个交易日。
+
+    · 先把标签日期对齐到 <= d 的最近交易日：通达信曾把周六 20261212 当标签，
+      旧逻辑直接落库，污染序列且让后续按值反推永远锚回周六。
+    · 再看值是否与更早交易日相同：相同说明服务器还停在旧日；不同才认当前交易日。
+    """
+    if cache is not None:
+        d = _snap_trade_day(cache, d)
+        if not d:
+            return ""
+    if not d:
+        return ""
+    return _tdx_match_prev(hist, cache, code, v, d)
+
+
+def _settle_tdx_snapshot(src: Dict[str, tuple], hist: Dict[str, Any],
+                         cache: Optional[Dict[str, Any]]) -> tuple:
+    """把一路通达信快照整体落到一个交易日。
+
+    关键：按「整路快照」判断是否前进，而不是逐只股票按值锚定。逐只锚定时，
+    某只 ETF 当日份额恰好没变就会被判成旧数据、不写新交易日，导致 14 只深市
+    永远凑不齐，covered_date 卡住、看板停更。这里只要该路有一只是新值，就认定
+    整路已到新交易日，份额未变的也一并写入当日（净买卖=0）。
+
+    返回 (eff_day, {code: (v, day)})。
+    """
+    if not src:
+        return "", {}
+    today = _now_bj().strftime("%Y%m%d")
+    labels: Dict[str, str] = {}
+    for code, (v, d) in src.items():
+        day = _snap_trade_day(cache, d) if cache is not None else _int_date(d)
+        if day and day > today:
+            day = _snap_trade_day(cache, today) if cache is not None else today
+        if day:
+            labels[code] = day
+    if not labels:
+        return "", {}
+    cand = max(labels.values())
+    # 只取标签落在最新候选日的记录；其余旧标签忽略
+    codes = {c: v for c, (v, d) in src.items() if labels.get(c) == cand}
+    matched: Dict[str, str] = {}
+    new_cnt = 0
+    for code, v in codes.items():
+        day = _tdx_match_prev(hist, cache, code, v, cand)
+        matched[code] = day
+        if day == cand:
+            new_cnt += 1
+    if new_cnt > 0:
+        # 整路已推进到 cand：全部落到 cand（含份额未变的）
+        return cand, {c: (v, cand) for c, v in codes.items()}
+    # 整路所有值都对得上更早的交易日 → 标签虚标/服务器滞后，按匹配日回填
+    out = {c: (v, matched.get(c) or cand) for c, v in codes.items()}
+    eff = max((x[1] for x in out.values()), default="")
+    return eff, out
+
+
+def _fetch_tdx_shares(need: List[str], hist: Dict[str, Any],
+                      cache: Optional[Dict[str, Any]] = None) -> Dict[str, tuple]:
     """深市 ETF 总份额 → {code: (份额, 已校准到真实交易日的日期)}。
 
-    eltdx（项目内置、连接池）与 pytdx（直连）各取一次：同一份协议、不同服务器，
-    实测新鲜度会差一个交易日。两条候选都先用 _tdx_settle_date 把日期校准到
-    真实交易日，再取校准后更晚的那条——既用上内置 eltdx，又不会被它滞后的
-    日期标签拖住一天。全失败返回 {}，由上层退交易所快照。
+    eltdx（项目内置、连接池）与 pytdx（直连）各取一次，各自按「整路快照」
+    校准到真实交易日后，取更晚的一路（同日优先 pytdx，实测更新鲜）。
+    全失败返回 {}，由上层退交易所快照。
     """
-    cands: Dict[str, list] = {}
+    if cache is None:
+        cache = {"shares": hist}
+    cands = []
     for src in (_fetch_eltdx_shares(need), _fetch_pytdx_shares(need)):
-        for code, (v, d) in (src or {}).items():
-            day = _tdx_settle_date(hist, code, v, d) if d else ""
-            if day:
-                cands.setdefault(code, []).append((day, v))
-    out: Dict[str, tuple] = {}
-    for code, lst in cands.items():
-        lst.sort(key=lambda x: x[0])
-        day, v = lst[-1]
-        out[code] = (v, day)
+        eff, mp = _settle_tdx_snapshot(src or {}, hist, cache)
+        if eff and mp:
+            cands.append((eff, mp))
+    if not cands:
+        return {}
+    cands.sort(key=lambda x: x[0])
+    day, mp = cands[-1]
+    out = {code: (v, d) for code, (v, d) in mp.items()}
     if out:
         late = max(v[1] for v in out.values())
         print(f"[nat_team] 通达信深市份额 {len(out)}/{len(need)} 只，校准后最新至 {late}", flush=True)
     return out
-
-
-def _tdx_settle_date(hist: Dict[str, Any], code: str, v: float, d: str) -> str:
-    """用「份额值」反推这条快照真正属于哪个交易日。
-
-    通达信的日期标签不可全信：实测 eltdx 服务器池的 finance 快照滞后一交易日，
-    却把日期标成当日。若直接按标签落库，就等于把昨天的份额写进今天——当日
-    深市净买入恒为 0，次日再把两天的变化一起灌进去（2026-12-11 的错标即此因）。
-
-    做法：拿缓存当锚。值若与 d 日已有的相同 → d 可信；若与 d 之前最近一个有
-    数据的交易日相同 → 说明是那天的旧数据，退回到那一天；都对不上才认 d。
-    """
-    def close(a: float, b: float) -> bool:
-        return abs(a - b) <= max(1.0, abs(b) * 1e-6)
-
-    cur = (hist.get(d) or {}).get(code)
-    if cur is not None and close(cur, v):
-        return d
-    for pd_ in reversed([x for x in sorted(hist) if x < d]):
-        pv = (hist.get(pd_) or {}).get(code)
-        if pv is None:
-            continue
-        if close(pv, v):
-            return pd_
-        break       # 最近一个前日有值但不等 → 不是滞后标签，认 d
-    return d
 
 
 def _fetch_szse_shares(need: List[str]) -> Dict[str, float]:
@@ -501,11 +620,14 @@ def _covered_date(cache: Dict[str, Any]) -> str:
     这里要求某日 35 只全在，才算该日真正覆盖。
     """
     hist = cache.get("shares") or {}
+    cal = _trade_days(cache)
     sz = [c for c, _, m, _ in TARGETS if m == "sz"]
     sh = [c for c, _, m, _ in TARGETS if m == "sh"]
     best = ""
     for d, row in hist.items():
         if d <= best or not isinstance(row, dict):
+            continue
+        if cal and d not in cal:
             continue
         if all(c in row for c in sz) and all(c in row for c in sh):
             best = d
@@ -524,6 +646,11 @@ def refresh(force: bool = False) -> Optional[Dict[str, Any]]:
     """
     global _BOARD_CACHE
     cache = _load(SHARES_PATH, {"shares": {}})
+    # 先清掉历史脏日期（非交易日），否则沪深齐备日判定永远过不去
+    bad = _purge_non_trade_rows(cache.setdefault("shares", {}), cache)
+    if bad:
+        print(f"[nat_team] 清理非交易日份额行：{bad}", flush=True)
+        _save(SHARES_PATH, cache)
     # 用「沪深齐备日」而非 max(shares)：后者由沪市推进，会让滞后的深市永远补不上
     have = _covered_date(cache)
     if not force and not in_window():
@@ -538,13 +665,16 @@ def refresh(force: bool = False) -> Optional[Dict[str, Any]]:
             return None
     n = _fetch_shares_incremental(cache)
     _save(SHARES_PATH, cache)
-    nav = _fetch_nav()
+    # 份额没新增时不必重拉 35 只净值（否则每次窗口空转都要跑几十个请求）
+    nav = _fetch_nav() if (n or force or not _load(NAV_PATH, {})) else _load(NAV_PATH, {})
     new_date = max(cache.get("shares") or [""])
     _save_meta({"last_refresh": time.time(), "last_attempt": time.time(),
-                "last_date": new_date})
+                "last_date": new_date, "covered_date": _covered_date(cache)})
     _BOARD_CACHE = {"at": 0.0, "data": None}
-    print(f"[nat_team] 刷新完成：份额 +{n} 格，份额日期至 {new_date}", flush=True)
-    return {"ok": True, "shares_added": n, "last_date": new_date, "nav_n": len(nav)}
+    print(f"[nat_team] 刷新完成：份额 +{n} 格，份额日期至 {new_date}，"
+          f"沪深齐备至 {_covered_date(cache)}", flush=True)
+    return {"ok": True, "shares_added": n, "last_date": new_date,
+            "covered_date": _covered_date(cache), "nav_n": len(nav)}
 
 
 def _meta_path() -> str:
@@ -636,7 +766,8 @@ def _compute() -> Dict[str, Any]:
     cache = _load(SHARES_PATH, {"shares": {}})
     shares = cache.get("shares") or {}
     nav_data = _load(NAV_PATH, {})
-    dates = sorted(d for d, m in shares.items() if m)
+    cal = _trade_days(cache)
+    dates = sorted(d for d, m in shares.items() if m and (not cal or d in cal))
     if not dates:
         return {"ok": False, "error": "份额缓存为空，请先刷新"}
 
@@ -679,7 +810,8 @@ def _compute() -> Dict[str, Any]:
         if any(MKT_OF.get(c) == "sz" for c in codes):
             sz_have.add(ds)
     common = sorted(sh_have & sz_have)
-    cut = common[-1] if common else all_dates[-1]
+    covered = _covered_date(cache)
+    cut = covered or (common[-1] if common else all_dates[-1])
     dates = [d for d in all_dates if d <= cut]
     if not dates:
         return {"ok": False, "error": "沪深份额无同步交易日"}
@@ -892,20 +1024,29 @@ def status() -> Dict[str, Any]:
     cache = _load(SHARES_PATH, {"shares": {}})
     sh = cache.get("shares") or {}
     meta = _load_meta()
+    cal = _trade_days(cache)
     sz = [c for c, _, m, _ in TARGETS if m == "sz"]
+    sh_codes = [c for c, _, m, _ in TARGETS if m == "sh"]
     deep_date = max((d for d, row in sh.items()
-                     if isinstance(row, dict) and all(c in row for c in sz)), default="")
+                     if isinstance(row, dict) and d in cal and all(c in row for c in sz)), default="")
+    last_sh = max((d for d, row in sh.items()
+                   if isinstance(row, dict) and d in cal and any(c in row for c in sh_codes)), default="")
+    last_sz = max((d for d, row in sh.items()
+                   if isinstance(row, dict) and d in cal and any(c in row for c in sz)), default="")
     return {
         "ok": True,
-        "days": len(sh),
-        "last_date": max(sh) if sh else "",
+        "days": len([d for d in sh if not cal or d in cal]),
+        "last_date": max((d for d in sh if not cal or d in cal), default=""),
         "covered_date": _covered_date(cache),
         "deep_date": deep_date,
+        "last_sh_date": last_sh,
+        "last_sz_date": last_sz,
+        "expected_date": _expected_date(cache),
         "nav_days": len(_load(NAV_PATH, {})),
         "targets": len(TARGETS),
         "base23": len(BASE23),
         "last_refresh": meta.get("last_refresh", 0),
-        "schedule": "每交易日 08:00~10:00 主抓（16:00~16:59/23:00~23:59 兜底，北京时间）· 按应有数据日幂等",
+        "schedule": "每交易日 08:00~10:00 主抓（12:00~15:59 / 16:00~16:59 / 23:00~23:59 兜底，北京时间）· 按应有数据日幂等",
         "window": WINDOW_START + "~" + WINDOW_END,
         "fallback": list(FALLBACK_TIMES),
         "in_window": in_window(),

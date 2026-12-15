@@ -13744,8 +13744,26 @@ function drawEtfMin(r){
    图表遵循 A 股红涨绿跌；切走再切回 dispose 重画，避免零尺寸容器。
    ========================================================================= */
 var ntState = {loaded:false, busy:false, klineCat:0, range:120, data:null, charts:{}};
+var _ntPoll = null;
 var _ntRun = document.getElementById('ntRun');
-if(_ntRun) _ntRun.onclick = function(){ loadNationalTeam(true); };
+if(_ntRun) _ntRun.onclick = function(){ refreshNationalTeam(); };
+function _ntTabActive(){
+  var t = document.getElementById('tab-natteam');
+  if(!t) return false;
+  return t.offsetParent !== null && getComputedStyle(t).display !== 'none';
+}
+function _ntSchedulePoll(ms){
+  if(_ntPoll){ clearTimeout(_ntPoll); _ntPoll = null; }
+  _ntPoll = setTimeout(function(){
+    if(document.visibilityState === 'visible' && _ntTabActive()) loadNationalTeam(false, true);
+    else _ntSchedulePoll(ms || 300000);
+  }, ms || 300000);
+}
+document.addEventListener('visibilitychange', function(){
+  if(document.visibilityState === 'visible' && _ntTabActive() && ntState.loaded && !ntState.busy){
+    loadNationalTeam(false, true);
+  }
+});
 
 function _ntNum(v, sign){
   if(v == null) return '—';
@@ -13754,31 +13772,60 @@ function _ntNum(v, sign){
 }
 function _ntCls(v){ return v > 0 ? 'up' : (v < 0 ? 'down' : ''); }
 
-function loadNationalTeam(force){
+function refreshNationalTeam(){
   var el = $('ntBody');
   if(!el || ntState.busy) return;
   ntState.busy = true;
-  // 与其它慢接口同标准（P1-10）：骨架屏 + 已等待秒数 + 阶段文案。
-  // 实测首屏 5~12s（官方份额缓存 + akshare 增量），只转圈不报进度会让人以为卡死。
-  loading(el, '读取国家队份额缓存与净值序列（首次约 10 秒）');
-  api('/api/national_team/board' + (force ? '?force=true' : ''))
-    .then(function(d){
-      if(el._ldT){ clearInterval(el._ldT); el._ldT = null; }
-      ntState.busy = false; ntState.loaded = true; ntState.data = d;
-      if(!d.ok){ el.innerHTML = '<div class="bbnote">加载失败：' + esc(d.error || '未知错误') + '</div>'; return; }
-      renderNationalTeam(d);
-      api('/api/national_team/status').then(function(st){
-        var m = $('ntMeta'), s = $('ntStatus');
-        if(m) m.textContent = '数据日 ' + esc(d.asof) + ' · 更新 ' + esc(d.updated);
-        if(s) s.innerHTML = '份额 ' + (st.days || 0) + ' 个交易日（至 ' + esc(st.last_date || '') +
-          '） · 净值 ' + (st.nav_days || 0) + ' 只 · <b>自动</b>：' + esc(st.schedule || '') +
-          ' · <b>手动</b>：点「刷新数据」立即补 · ' + esc(st.publish_lag || '');
-      }).catch(function(){});
+  loading(el, '正在从交易所/通达信拉取最新份额与净值（约 10 秒）');
+  api('/api/national_team/refresh?force=true', {method:'POST'})
+    .then(function(){
+      ntState.busy = false;
+      // 拉完份额后同步重算一次看板，避免先闪旧数据再等后台刷新（约 10~20 秒）
+      loadNationalTeam(true, true);
     })
     .catch(function(e){
       if(el._ldT){ clearInterval(el._ldT); el._ldT = null; }
       ntState.busy = false;
-      el.innerHTML = '<div class="bbnote">加载失败：' + esc(errText(e)) + '</div>';
+      el.innerHTML = '<div class="bbnote">刷新失败：' + esc(errText(e)) + '</div>';
+      _ntSchedulePoll(60000);
+    });
+}
+
+function loadNationalTeam(force, silent){
+  var el = $('ntBody');
+  if(!el || ntState.busy) return;
+  ntState.busy = true;
+  // 与其它慢接口同标准（P1-10）：骨架屏 + 已等待秒数 + 阶段文案。
+  // silent=true 用于后台自动轮询：不闪骨架、失败保留旧视图。
+  if(!silent || !ntState.loaded) loading(el, '读取国家队份额缓存与净值序列（首次约 10 秒）');
+  api('/api/national_team/board' + (force ? '?force=true' : ''))
+    .then(function(d){
+      if(el._ldT){ clearInterval(el._ldT); el._ldT = null; }
+      ntState.busy = false;
+      if(!d.ok){
+        if(!silent){ ntState.loaded = true; el.innerHTML = '<div class="bbnote">加载失败：' + esc(d.error || '未知错误') + '</div>'; }
+        _ntSchedulePoll(60000);
+        return;
+      }
+      ntState.loaded = true; ntState.data = d;
+      renderNationalTeam(d);
+      api('/api/national_team/status').then(function(st){
+        var m = $('ntMeta'), s = $('ntStatus');
+        if(m) m.textContent = '数据日 ' + esc(d.asof) + ' · 更新 ' + esc(d.updated) +
+          (d.stale ? ' · 后台刷新中' : ' · 每5分钟自动检查');
+        if(s) s.innerHTML = '份额 ' + (st.days || 0) + ' 个交易日（齐备至 ' + esc(st.covered_date || st.last_date || '') +
+          '；沪 ' + esc(st.last_sh_date || '') + ' / 深 ' + esc(st.last_sz_date || '') + '） · 净值 ' +
+          (st.nav_days || 0) + ' 只 · <b>自动</b>：' + esc(st.schedule || '') +
+          ' · <b>手动</b>：点「刷新数据」立即补 · ' + esc(st.publish_lag || '');
+      }).catch(function(){});
+      // 后台重算中（stale）时 20 秒后再取一次；否则 5 分钟后例行检查
+      _ntSchedulePoll(d.stale ? 20000 : 300000);
+    })
+    .catch(function(e){
+      if(el._ldT){ clearInterval(el._ldT); el._ldT = null; }
+      ntState.busy = false;
+      if(!silent) el.innerHTML = '<div class="bbnote">加载失败：' + esc(errText(e)) + '</div>';
+      _ntSchedulePoll(60000);
     });
 }
 

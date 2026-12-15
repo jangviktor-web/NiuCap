@@ -261,7 +261,9 @@ def startup():
                 if _nt.in_window():
                     rec = _nt.refresh()
                     if rec:
-                        print(f"[national_team] 已刷新份额至 {rec['last_date']}（+{rec['shares_added']} 格）")
+                        print(f"[national_team] 已刷新：份额日期至 {rec['last_date']}，"
+                              f"沪深齐备至 {rec.get('covered_date') or rec['last_date']}"
+                              f"（+{rec['shares_added']} 格）")
             except Exception as e:
                 print(f"[national_team] 刷新失败（下一轮再试）：{e}")
             time.sleep(600)
