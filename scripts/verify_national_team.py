@@ -151,6 +151,28 @@ def main():
            bd.get("ok") and bd.get("asof") == "2026-12-14" and
            bd["bars"][-1]["d"] == "2026-12-14", (bd.get("asof"), bd.get("bars", [])[-1:]))
 
+        # 5b) 自动刷新时间窗（北京时间）
+        from datetime import datetime, timezone, timedelta
+        bj = timezone(timedelta(hours=8))
+        win_cases = {"07:59": False, "08:00": True, "10:00": True, "10:01": False,
+                     "12:00": True, "15:59": True, "16:00": True, "16:59": True,
+                     "17:00": False, "23:00": True, "23:59": True, "00:00": False}
+        bad_win = []
+        for hm, exp in win_cases.items():
+            h, m = map(int, hm.split(":"))
+            got = nt.in_window(datetime(2026, 12, 15, h, m, tzinfo=bj))
+            if got != exp:
+                bad_win.append((hm, exp, got))
+        ck("自动刷新时间窗：08-10 / 12-15:59 / 16 / 23（北京时间）", not bad_win, bad_win)
+
+        # 5c) 自动刷新后看板旧磁盘快照必须失效（否则页面继续显示旧数据）
+        meta_lr = float(nt._load_meta().get("last_refresh") or 0)
+        nt._save(nt.BOARD_PATH, {"at": meta_lr - 100, "data": {"ok": True, "asof": "2020-01-01"}})
+        nt._BOARD_CACHE.update({"at": 0.0, "data": None})
+        bd2 = nt.board(force=False)
+        ck("刷新后旧看板快照失效，直接返回新 asof",
+           bd2.get("asof") == "2026-12-14", bd2.get("asof"))
+
         # 6) 已达应有数据日 → 幂等跳过，不再打源
         nt.in_window = lambda: True
         nt._expected_date = lambda cache: "20261214"

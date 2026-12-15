@@ -484,6 +484,15 @@ def _settle_tdx_snapshot(src: Dict[str, tuple], hist: Dict[str, Any],
     cand = max(labels.values())
     # 只取标签落在最新候选日的记录；其余旧标签忽略
     codes = {c: v for c, (v, d) in src.items() if labels.get(c) == cand}
+    # 整路值若与某个更早交易日完全一致 → 是滞后快照（即使个别标的当日恰好没变）
+    for pd_ in reversed([x for x in sorted(hist) if x < cand]):
+        if cache is not None and not _is_trade_day(cache, pd_):
+            continue
+        prow = hist.get(pd_) or {}
+        common = [c for c in codes if c in prow]
+        if len(common) >= max(1, int(len(codes) * 0.8)) and all(
+                _tdx_close(prow[c], codes[c]) for c in common):
+            return pd_, {c: (v, pd_) for c, v in codes.items()}
     matched: Dict[str, str] = {}
     new_cnt = 0
     for code, v in codes.items():
@@ -1077,7 +1086,10 @@ def board(force: bool = False) -> Dict[str, Any]:
         # 冷启动：先读磁盘快照，重启后首屏不再等 _compute（约 20~30s）
         if _BOARD_CACHE["data"] is None:
             disk = _load(BOARD_PATH, None)
-            if isinstance(disk, dict) and disk.get("data"):
+            # 份额刷新时间晚于看板快照 → 快照已过期，直接重算（避免自动刷新后仍回旧数据）
+            last_refresh = float(_load_meta().get("last_refresh") or 0)
+            if (isinstance(disk, dict) and disk.get("data")
+                    and float(disk.get("at") or 0) >= last_refresh):
                 _BOARD_CACHE.update({"at": float(disk.get("at") or 0), "data": disk["data"]})
         if _BOARD_CACHE["data"]:
             age = now - _BOARD_CACHE["at"]
