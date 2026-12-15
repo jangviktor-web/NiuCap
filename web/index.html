@@ -1029,6 +1029,110 @@ tbody tr:hover{background:var(--line2)}
 .bbh2 .sub{font-size:11px;font-weight:400;color:var(--tx3)}
 .bbchart{height:240px}
 
+/* ---------- 牛熊速查 2026-12-15 优化（样品A总览/B下钻/C手机） ---------- */
+.bbalert{display:flex;align-items:flex-start;gap:8px;flex-wrap:wrap;margin:10px 0 0;padding:9px 12px;border-radius:8px;
+  font-size:12px;line-height:1.6;background:var(--warn-bg);border:1px solid var(--warn-line);color:var(--warn-on)}
+.bbalert .badge{font-weight:700;white-space:nowrap}
+.bbalert .hint{color:var(--tx2);flex:1;min-width:0}
+.bbhero2{display:grid;grid-template-columns:minmax(220px,1.05fr) minmax(0,1.2fr);gap:16px;align-items:stretch;margin-top:12px}
+.bbgauge{display:flex;align-items:center;gap:16px;padding:14px 16px;border-radius:12px;background:var(--bg2);border:1px solid var(--line2);position:relative}
+.bbgauge .num{font-size:56px;font-weight:800;line-height:1;font-variant-numeric:tabular-nums;letter-spacing:-2px}
+.bbgauge .num small{font-size:14px;font-weight:500;color:var(--tx3);letter-spacing:0;margin-left:2px}
+.bbgauge .meta{display:flex;flex-direction:column;gap:6px;min-width:0}
+.bbgauge .band{display:inline-flex;align-items:center;gap:6px;font-size:15px;font-weight:650}
+.bbgauge .d{font-size:12px;color:var(--tx2);display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.bbgauge .d .sc{font-weight:650}
+.bbgauge .q{font-size:11.5px;color:var(--tx3);line-height:1.5}
+.bbgauge .dline{font-size:11.5px;color:var(--tx3);margin-top:2px}
+.bbstale{display:inline-flex;align-items:center;gap:5px;padding:2px 8px;border-radius:6px;font-size:11.5px;font-weight:700;
+  background:rgba(217,52,43,.14);color:#d9342b;border:1px solid rgba(217,52,43,.45);white-space:nowrap}
+:root[data-theme="dark"] .bbstale{background:rgba(255,91,91,.16);color:#ff7b7b;border-color:rgba(255,91,91,.45)}
+.bbscale{position:relative;padding-bottom:20px}
+.bbscale .ticks{display:flex;justify-content:space-between;font-size:10.5px;color:var(--tx3);margin-top:4px;padding:0 2px}
+.bbscale .ticks span{flex:1;text-align:center}
+.bbscale .ticks span:first-child{text-align:left;flex:none}
+.bbscale .ticks span:last-child{text-align:right;flex:none}
+.bbscale .bandpin{position:absolute;top:-16px;transform:translateX(-50%);font-size:10.5px;font-weight:700;color:var(--tx);white-space:nowrap}
+.bbmain{display:flex;flex-direction:column;gap:6px}
+.bbpos2{font-size:12.5px;color:var(--tx2);line-height:1.6}
+.bbpos2 b{color:var(--tx1)}
+.bbpos2 .note{color:var(--tx3);font-size:11.5px;margin-top:3px}
+.bbtwo{display:flex;gap:10px;flex-wrap:wrap;margin-top:10px}
+.bbcard2{flex:1;min-width:190px;padding:11px 13px;border-radius:10px;background:var(--bg2);border:1px solid var(--line2)}
+.bbcard2 .k{font-size:11.5px;color:var(--tx3);display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.bbcard2 .v{font-size:15px;font-weight:700;margin-top:3px;font-variant-numeric:tabular-nums}
+.bbcard2 .s{font-size:11px;color:var(--tx3);margin-top:2px;line-height:1.5}
+.bbsec2{margin-top:20px}
+.bbsec2 .h{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap;margin-bottom:8px}
+.bbsec2 .h .t{font-size:13.5px;font-weight:700}
+.bbsec2 .h .sub{font-size:11px;color:var(--tx3)}
+.bbcontrib{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.bbcon{padding:10px 12px;border-radius:10px;background:var(--bg2);border:1px solid var(--line2)}
+.bbcon .hd{font-size:12px;font-weight:700;display:flex;align-items:center;gap:6px}
+.bbcon .hd .n{font-weight:500;color:var(--tx3);font-size:11px}
+.bbcon .items{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.bbchip{display:inline-flex;align-items:center;gap:5px;padding:4px 8px;border-radius:7px;font-size:11.5px;
+  border:1px solid var(--line2);background:var(--bg1,var(--bg));color:var(--tx2);cursor:pointer;min-height:30px}
+.bbchip b{font-variant-numeric:tabular-nums}
+.bbchip.up b{color:var(--up)} .bbchip.dn b{color:var(--down)}
+.bbcon.up{border-left:3px solid var(--up)} .bbcon.dn{border-left:3px solid var(--down)} .bbcon.mid{border-left:3px solid var(--line)}
+.bbconcl{margin-top:8px;font-size:12px;color:var(--tx2);line-height:1.65}
+.bbbars{display:grid;grid-template-columns:repeat(auto-fill,minmax(330px,1fr));gap:4px 22px}
+.bbrow{display:grid;grid-template-columns:92px minmax(0,1fr) 74px 62px;gap:8px;align-items:center;
+  padding:7px 4px;border-bottom:1px solid var(--line2);font-size:12px;cursor:pointer;border-radius:6px;min-height:40px}
+.bbrow:hover{background:var(--bg2)}
+.bbrow.on{background:var(--accent-bg)}
+.bbrow .nm{color:var(--tx1);font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.bbrow .track{position:relative;height:14px;border-radius:4px;background:var(--bg2);overflow:hidden}
+.bbrow .track .mid{position:absolute;left:50%;top:0;bottom:0;width:1px;background:var(--line)}
+.bbrow .track i{position:absolute;top:2px;bottom:2px;border-radius:3px}
+.bbrow .val{text-align:right;font-variant-numeric:tabular-nums;font-weight:650}
+.bbrow .dl{text-align:right;font-size:11px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.bbrow .dl.up{color:var(--up)} .bbrow .dl.dn{color:var(--down)} .bbrow .dl.miss{color:var(--tx3);font-weight:400}
+.bbdimsingle{display:block}
+.bbdimsingle .bbrow{grid-template-columns:88px minmax(0,1fr) 56px;gap:8px;min-height:46px;padding:9px 4px}
+.bbdimsingle .bbrow .st2{grid-column:1/-1;font-size:11px;color:var(--tx3);line-height:1.5;white-space:normal}
+.bbdimsingle .bbrow .dl{position:absolute;right:96px}
+.bbdrill{margin-top:10px;padding:12px;border-radius:10px;background:var(--bg2);border:1px solid var(--line2)}
+.bbdrill .dh{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.bbdrill .dh .nm{font-size:14px;font-weight:700}
+.bbdrill .dh .close{margin-left:auto;border:1px solid var(--line);background:var(--bg);color:var(--tx2);
+  border-radius:8px;padding:8px 12px;min-height:40px;cursor:pointer;font-size:12px}
+.bbdrill .dgrid{display:grid;grid-template-columns:220px minmax(0,1fr);gap:14px;margin-top:10px}
+.bbdrill .facts{display:flex;flex-direction:column;gap:8px;font-size:12px;line-height:1.6;color:var(--tx2)}
+.bbdrill .facts b{color:var(--tx1)}
+.bbdrill .facts .box{padding:8px 10px;border-radius:8px;background:var(--bg);border:1px solid var(--line2)}
+.bbdrill .chart{height:260px;min-width:0}
+.bbdrill .chart2{height:300px;min-width:0;margin-top:6px}
+.bbtrendbtn{display:inline-flex;align-items:center;gap:6px;padding:8px 12px;border-radius:8px;border:1px solid var(--line);
+  background:var(--bg);color:var(--tx2);font-size:12px;cursor:pointer;min-height:36px}
+.bbnote2{margin-top:16px;font-size:11.5px;color:var(--tx3);line-height:1.65}
+@media (max-width:900px){
+  .bbhero2{grid-template-columns:1fr}
+  .bbcontrib{grid-template-columns:1fr}
+  .bbdrill .dgrid{grid-template-columns:1fr}
+  .bbbars{grid-template-columns:1fr}
+}
+@media (max-width:640px){
+  .bbgauge .num{font-size:46px}
+  .bbrow{grid-template-columns:84px minmax(0,1fr) 48px 52px;min-height:46px}
+  .bbchip{min-height:44px;padding:8px 10px}
+  .bbtrendbtn{min-height:44px}
+  .bbdrill .dh .close{min-height:44px}
+  .bbsec2 .h{gap:4px 8px}
+}
+@media (max-width:560px){
+  /* 手机版（样品C）：告警条只保留结论一句，细节收进 title；仪表盘字号收紧防挤压换行 */
+  .bbalert{flex-direction:column;gap:4px;padding:8px 10px}
+  .bbalert .badge{white-space:normal}
+  .bbalert .hint{font-size:11.5px;line-height:1.55}
+  .bbgauge{gap:10px;padding:12px}
+  .bbgauge .num{font-size:40px}
+  .bbgauge .band{font-size:14px;flex-wrap:wrap}
+  .bbgauge .d{font-size:11.5px}
+  /* 告警条正文（长句含日期/次数/重试时间）在手机上 3 行截断，完整内容在 title；红徽标本身已说明「截至 12-14·非当日」 */
+  .bbalert .hint{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+}
 /* ---------- 股债温度（挂在牛熊速查页的第二张卡） ---------- */
 /* 分区色用 --bb-* 温度令牌而非 --up/--down：这里表达的是「股票贵不贵」，
    不是涨跌。用涨跌色会让用户把红色读成「马上要大跌」。 */
@@ -6625,6 +6729,7 @@ function redrawChartsForTheme(){
     // 2) 牛熊速查：雷达 + 温度趋势
     if(cc.bbRadar) drawBBRadar(cc.bbRadar);
     if(cc.bbTrend) drawBBTrend(cc.bbTrend);
+    if(typeof bbState !== 'undefined' && bbState.dim && typeof bbDrawDrill === 'function') bbDrawDrill();
     if(cc.mg) drawMarginChart(cc.mg);
     // 3) 股债温度
     if(cc.sb){ drawSBChart(cc.sb); drawSBLegs(cc.sb); }
@@ -10010,19 +10115,212 @@ var PHASE_COLOR = {ice:"#3b82f6", ignite:"#22c55e", rally:"#ef4444", climax:"#b9
 /* =========================================================================
    牛熊速查：温度 0-100 + 六档仓位（#bullbear）
    ========================================================================= */
-var bbState = {loaded:false, timer:null};
+var bbState = {loaded:false, timer:null, dim:null, data:null, hist:null, overlay:null};
 // 信号灯与温度条配色：温度是独立语义（绿=冷→红=热），走跨主题恒定的
 // --bb-* 令牌，不随涨跌/强调色主题漂移
 var BB_LIGHT = {green:'var(--bb-cold)', lime:'var(--bb-mild)', yellow:'var(--bb-warm)',
                 orange:'var(--bb-hot)', red:'var(--bb-over)', crimson:'var(--bb-mad)'};
 // 与后端 bullbear._BANDS 一一对应，改档位必须两边一起改
 var BB_SEGS = [['green',20],['lime',20],['yellow',20],['orange',20],['red',10],['crimson',10]];
+var BB_SEG_NAMES = ['冰点','低迷','震荡','活跃','过热','疯狂'];
+var BB_POS_RULING = '模型参考仓位仅参考，AI建议为主口径';
+
+function bbFmt(v, d){
+  if(v === null || v === undefined || isNaN(v)) return '—';
+  return Number(v).toFixed(d === undefined ? 1 : d);
+}
+function bbDeltaHTML(d){
+  if(d === null || d === undefined || isNaN(d)) return '<span style="color:var(--tx3)">昨日 —</span>';
+  var v = Number(d);
+  var cls = v > 0 ? 'up' : (v < 0 ? 'dn' : '');
+  var col = v > 0 ? 'var(--up)' : (v < 0 ? 'var(--down)' : 'var(--tx3)');
+  return '较昨日 <span class="sc" style="color:' + col + '">' + (v > 0 ? '+' : '') + v.toFixed(1) + '</span>';
+}
+
+/* 13 维 + 昨日 delta + 贡献三分栏 + 条形 + 下钻 */
+function bbRenderDims(){
+  var r = bbState.data || {};
+  var dims = r.dims13 || [];
+  var hs = (r.history_stats || {}).details || {};
+  var h = '';
+  // —— 贡献解读 ——
+  var up = [], dn = [], mid = [];
+  dims.forEach(function(x){
+    var c = x.contribution == null ? 0 : x.contribution;
+    if(c > 0.05) up.push(x); else if(c < -0.05) dn.push(x); else mid.push(x);
+  });
+  function chips(arr){
+    if(!arr.length) return '<span style="font-size:11.5px;color:var(--tx3)">无</span>';
+    return arr.map(function(x){
+      var c = x.contribution == null ? 0 : x.contribution;
+      var ctxt = (c > 0 ? '+' : '') + c.toFixed(2) + 'pt';
+      var d = x.delta == null ? '昨日分项缺失' : ('较昨 ' + (x.delta > 0 ? '+' : '') + x.delta.toFixed(0) + '分');
+      return '<button type="button" class="bbchip" data-bbdim="' + esc(x.name) + '" title="' + esc(x.name + ' · ' + x.status + ' · 权重 ' + (x.weight*100).toFixed(1) + '% · ' + d) + '">' +
+        esc(x.name) + ' <b>' + bbFmt(x.score, 0) + '</b><span style="color:var(--tx3)">' + esc(ctxt) + '</span></button>';
+    }).join('');
+  }
+  var topUp = up.slice().sort(function(a,b){ return b.contribution - a.contribution; })[0];
+  var topDn = dn.slice().sort(function(a,b){ return a.contribution - b.contribution; })[0];
+  var concl = '当前温度 ' + bbFmt((r.data || {}).score, 1) + '：';
+  if(topUp) concl += '拉高项「' + topUp.name + '」(' + bbFmt(topUp.score,0) + '分，贡献 +' + topUp.contribution.toFixed(2) + 'pt)';
+  if(topDn) concl += (topUp ? '；' : '') + '压低项「' + topDn.name + '」(' + bbFmt(topDn.score,0) + '分，贡献 ' + topDn.contribution.toFixed(2) + 'pt)';
+  if(mid.length) concl += '；' + mid.map(function(x){ return x.name; }).slice(0,4).join('/') + ' 等 ' + mid.length + ' 维处于中性';
+  concl += '。贡献= (维度分−50)×权重。';
+  h += '<div class="bbsec2"><div class="h"><span class="t">贡献解读</span><span class="sub">13 维按（维度分−50）×权重 拆成拉高 / 中性 / 压低三栏；点维度可下钻</span></div>' +
+    '<div class="bbcontrib">' +
+    '<div class="bbcon up"><div class="hd"><span style="color:var(--up)">▲ 拉高</span><span class="n">' + up.length + ' 维</span></div><div class="items">' + chips(up) + '</div></div>' +
+    '<div class="bbcon mid"><div class="hd"><span style="color:var(--tx3)">● 中性</span><span class="n">' + mid.length + ' 维</span></div><div class="items">' + chips(mid) + '</div></div>' +
+    '<div class="bbcon dn"><div class="hd"><span style="color:var(--down)">▼ 压低</span><span class="n">' + dn.length + ' 维</span></div><div class="items">' + chips(dn) + '</div></div>' +
+    '</div><div class="bbconcl">' + esc(concl) + '</div></div>';
+
+  // —— 13 维条形图 ——
+  h += '<div class="bbsec2"><div class="h"><span class="t">13 维评分</span><span class="sub">红涨绿跌：红条=分数偏高/拉高温度，绿条=偏低/压低温度；中轴=50 分；右侧为较昨日 delta' +
+    (dims.length && dims[0].prev_missing ? '（历史分项 2026-12-15 起才落库，昨日分项缺失，不补造）' : '') + '</span></div>' +
+    '<div class="bbbars" id="bbBars">';
+  dims.forEach(function(x){
+    var sc = x.score;
+    var col = sc == null ? 'var(--line)' : (sc >= 50 ? 'var(--up)' : 'var(--down)');
+    var w = sc == null ? 0 : Math.abs(sc - 50);
+    var left = sc == null ? 50 : (sc >= 50 ? 50 : 50 - w);
+    var dl = x.delta == null
+      ? '<span class="dl miss" title="' + esc(x.prev_missing ? '历史分项无法回填' : '昨日无该维数据') + '">' + (x.prev_missing ? '昨缺' : '—') + '</span>'
+      : '<span class="dl ' + (x.delta > 0 ? 'up' : (x.delta < 0 ? 'dn' : '')) + '">' + (x.delta > 0 ? '+' : '') + x.delta.toFixed(0) + '</span>';
+    h += '<div class="bbrow' + (bbState.dim === x.name ? ' on' : '') + '" data-bbdim="' + esc(x.name) + '" tabindex="0" role="button" title="' + esc(x.name + '：' + x.status) + '">' +
+      '<span class="nm">' + esc(x.name) + '</span>' +
+      '<span class="track"><i class="mid"></i><i style="left:' + left + '%;width:' + w + '%;background:' + col + '"></i></span>' +
+      '<span class="val">' + (sc == null ? '缺数' : bbFmt(sc, 0)) + '</span>' + dl + '</div>';
+  });
+  h += '</div></div>';
+
+  // —— 下钻区 ——
+  if(bbState.dim){
+    var dx = dims.filter(function(z){ return z.name === bbState.dim; })[0];
+    if(dx){
+      h += '<div class="bbdrill" id="bbDrill"><div class="dh"><span class="nm">🔎 ' + esc(dx.name) + '</span>' +
+        '<span class="bbpos" style="color:var(--tx3)">属于「' + esc(dx.group) + '」类 · 权重 ' + (dx.weight*100).toFixed(1) + '%</span>' +
+        '<button type="button" class="close" id="bbDrillClose">收起 ✕</button></div>' +
+        '<div class="dgrid"><div class="facts">' +
+        '<div class="box"><b>今日读数</b><br>原始分 <b>' + bbFmt(dx.raw, 0) + ' / 5</b> → 百分制 <b>' + bbFmt(dx.score, 1) + '</b>' +
+        '<br>状态：' + esc(dx.status || '—') + '<br>较昨日：' + (dx.delta == null ? (dx.prev_missing ? '昨日分项缺失' : '—') : ((dx.delta > 0 ? '+' : '') + dx.delta.toFixed(1) + ' 分')) + '</div>' +
+        '<div class="box"><b>评分规则</b><br>' + esc(dx.rule || '上游 1~5 档线性映射 0~100') + '</div>' +
+        '<div class="box"><b>敏感度（其余维度不变）</b><br>该维 +1 档（+25 分）：总分 <b>' + (dx.sens_up > 0 ? '+' : '') + dx.sens_up.toFixed(2) + '</b> 分' +
+        '<br>该维 −1 档（−25 分）：总分 <b>' + dx.sens_down.toFixed(2) + '</b> 分</div>' +
+        '<div class="box"><b>历史分项</b><br>' + esc((r.history || {}).detail_note || '13 维历史分项自 2026-12-15 起落库，更早日期无法回填、不编造') + '</div>' +
+        '</div><div><div id="bbDimHist" class="chart"></div><div id="bbDimOverlay" class="chart2"></div></div></div></div>';
+    }
+  } else {
+    h += '<div style="margin-top:8px;font-size:11.5px;color:var(--tx3)">点击上方任一维度可下钻：维度历史曲线、评分规则、敏感度（该维 ±1 档对总分影响）、温度 × 上证指数叠加图。</div>';
+  }
+  return h;
+}
+
+function bbBindDims(){
+  var root = $('bbBody'); if(!root) return;
+  root.querySelectorAll('[data-bbdim]').forEach(function(el){
+    var go = function(){
+      var nm = el.getAttribute('data-bbdim');
+      bbState.dim = (bbState.dim === nm) ? null : nm;
+      var box = $('bbDimsBox');
+      if(box){ box.innerHTML = bbRenderDims(); bbBindDims(); }
+      else { bbRefreshDims(); }
+    };
+    if(el.tagName === 'BUTTON' || el.classList.contains('bbrow')){
+      el.addEventListener('click', go);
+      el.addEventListener('keydown', function(ev){ if(ev.key === 'Enter' || ev.key === ' '){ ev.preventDefault(); go(); } });
+    }
+  });
+  var cl = $('bbDrillClose');
+  if(cl) cl.addEventListener('click', function(){ bbState.dim = null; bbRefreshDims(); });
+  if(bbState.dim) bbDrawDrill();
+}
+
+function bbRefreshDims(){
+  var box = $('bbDimsBox');
+  if(!box) return;
+  box.innerHTML = bbRenderDims();
+  bbBindDims();
+}
+
+function bbDrawDrill(){
+  var r = bbState.data || {};
+  // 历史序列可能还没回来（bbState.hist 在 /api/bullbear/history 的 then 里才赋值）；
+  // 这时不要让下钻图用空数组画一遍——等 loadBullbear 的 then 里再调 bbDrawDrill。
+  var items = (bbState.hist && bbState.hist.items) || (r.history && r.history.items) || [];
+  if(!items.length) return;
+  var dx = (r.dims13 || []).filter(function(z){ return z.name === bbState.dim; })[0];
+  if(!dx) return;
+  var dates = items.map(function(x){ return x.date; });
+  var hc = ec('bbDimHist');
+  if(hc){
+    var withDet = items.filter(function(x){ return x.details && x.details[dx.name]; });
+    hc.setOption({
+      tooltip: { trigger: 'axis', backgroundColor: ecv('--ec-tip-bg'), borderColor: ecv('--ec-line'),
+        textStyle: { color: ecv('--ec-text'), fontSize: 12 },
+        formatter: function(ps){
+          var p = ps && ps[0]; if(!p) return '';
+          var it = items[p.dataIndex];
+          var hv = it.details ? it.details[dx.name] : null;
+          var sc = hv ? hv.score : (dx.prev_missing ? null : null);
+          return p.axisValue + '<br/>' + esc(dx.name) + '：' + (hv ? (sc + ' 分（原始分 ' + hv.raw + '）') : '历史分项缺失（2026-12-15 起落库）');
+        } },
+      title: { text: dx.name + ' · 历史分项曲线', left: 8, top: 4, textStyle: { fontSize: 12, color: ecv('--ec-text'), fontWeight: 600 } },
+      grid: { left: 42, right: 16, top: 36, bottom: 24 },
+      xAxis: { type: 'category', data: dates, boundaryGap: false,
+        axisLabel: { fontSize: 10, color: ecv('--ec-text'), formatter: function(v){ return String(v).slice(5); } },
+        axisLine: { lineStyle: { color: ecv('--ec-line') } }, splitLine: { show: false } },
+      yAxis: { min: 0, max: 100, axisLabel: { fontSize: 10, color: ecv('--ec-text') }, splitLine: { lineStyle: { color: ecv('--ec-split') } } },
+      series: [{ type: 'line', smooth: false, connectNulls: false, symbolSize: 5,
+        data: items.map(function(x){ return (x.details && x.details[dx.name]) ? x.details[dx.name].score : null; }),
+        lineStyle: { width: 2, color: 'rgba(252,213,53,.95)' }, itemStyle: { color: 'rgba(252,213,53,.95)' },
+        markLine: { silent: true, symbol: 'none', lineStyle: { color: ecv('--ec-line') }, data: [{ yAxis: 50 }] },
+        markPoint: { data: withDet.length < 1 ? [] : [{ type: 'max', name: '最高' }],
+          label: { fontSize: 10, color: ecv('--ec-text') }, symbolSize: 34, itemStyle: { color: 'rgba(252,213,53,.85)' } }
+      }, { type: 'scatter', symbol: 'diamond', symbolSize: 9, itemStyle: { color: 'rgba(252,213,53,.95)' },
+        data: items.map(function(x, i){ return (x.details && x.details[dx.name]) ? [i, x.details[dx.name].score] : null; }).filter(function(v){ return v; }) }]
+    }, true);
+    if(!withDet.length){
+      hc.setOption({ graphic: [{ type: 'text', left: 'center', top: '50%',
+        style: { text: '所选 40 天尚无该维分项（2026-12-15 起落库）', fill: ecv('--tx3'), fontSize: 12 } }] });
+    }
+  }
+  var oc = ec('bbDimOverlay');
+  var ov = bbState.overlay;
+  if(oc && ov && ov.byDate && Object.keys(ov.byDate).length){
+    oc.setOption({
+      tooltip: { trigger: 'axis', backgroundColor: ecv('--ec-tip-bg'), borderColor: ecv('--ec-line'),
+        textStyle: { color: ecv('--ec-text'), fontSize: 12 } },
+      title: { text: '温度 × 上证指数（叠加）', left: 8, top: 4, textStyle: { fontSize: 12, color: ecv('--ec-text'), fontWeight: 600 } },
+      legend: { left: 'center', top: 4, data: ['温度', '上证指数'], textStyle: { color: ecv('--ec-text'), fontSize: 11 },
+        selectedMode: false, itemWidth: 14, itemHeight: 8 },
+      grid: { left: 48, right: 60, top: 46, bottom: 26 },
+      graphic: [],
+      xAxis: { type: 'category', data: dates.map(function(d){ return String(d).slice(5); }), boundaryGap: false,
+        axisLabel: { fontSize: 10, color: ecv('--ec-text') }, axisLine: { lineStyle: { color: ecv('--ec-line') } }, splitLine: { show: false } },
+      yAxis: [
+        { type: 'value', min: 0, max: 100,
+          axisLabel: { fontSize: 10, color: ecv('--ec-text') }, splitLine: { lineStyle: { color: ecv('--ec-split') } } },
+        { type: 'value', scale: true, name: '上证指数', nameLocation: 'end', nameGap: 8, nameTextStyle: { color: ecv('--tx3'), fontSize: 10, align: 'right' },
+          axisLabel: { fontSize: 10, color: ecv('--ec-text') }, splitLine: { show: false } }
+      ],
+      series: [
+        { name: '温度', type: 'line', smooth: true, symbolSize: 4, yAxisIndex: 0,
+          data: items.map(function(x){ return x.score; }),
+          lineStyle: { width: 2, color: 'rgba(252,213,53,.95)' }, itemStyle: { color: 'rgba(252,213,53,.95)' } },
+        { name: '上证指数', type: 'line', smooth: true, symbolSize: 3, yAxisIndex: 1,
+          data: dates.map(function(d){ return ov.byDate[d] == null ? null : ov.byDate[d]; }),
+          lineStyle: { width: 1.8, color: ecv('--accent') }, itemStyle: { color: ecv('--accent') } }
+      ]
+    }, true);
+  }
+}
 
 function loadBullbear(){
   var el = $('bbBody'), meta = $('bbMeta');
   if(!el) return;
+  bbState.loaded = false;
   api('/api/bullbear').then(function(r){
     bbState.loaded = true;
+    bbState.data = r || {};
     var d = (r && r.data) || {};
     if(!d.ok){
       die(el, '市场温度暂不可用：' + (d.error || '上游 13 维未就绪'));
@@ -10032,48 +10330,97 @@ function loadBullbear(){
     }
     var b = d.band || {};
     var lc = BB_LIGHT[b.light] || 'var(--accent)';
+    var st = (r && r.storage) || {};
+    var hs = (r && r.history_stats && r.history_stats.details) || {};
+    var fg = (r && r.fear_greed) || {};
+    var stale = !!d.stale;
+    var staleTxt = stale ? ('温度截至 ' + String(d.date || '—').slice(5) + '·非当日') : '';
     meta.innerHTML = (d.date ? esc(d.date) + ' · ' : '') +
       '覆盖 ' + (d.coverage ? d.coverage.have + '/' + d.coverage.total : '—') + ' 维' +
       (d.reweighted ? ' <span class="ktag" title="部分维度缺数，权重已按比例摊给其余类别，分数构成与常态不同">权重已重分配</span>' : '') +
-      (d.stale ? ' <span class="ktag ktag-eod">非当日</span>' : '');
-    var h = '<div class="bbhero">' +
-      // 分数/档位文字用中性色：仪表色（黄/橙）在浅色白底上当文字对比度只有 1.6:1，
-      // 温度含义交给旁边的信号灯色块和温度条传达
-      '<span class="n">' + Number(d.score).toFixed(1) + '</span>' +
-      '<span class="band"><span class="bblight ' + b.light + '" style="background:' + lc + '"></span>' + esc(b.name) + '</span>' +
-      '<span class="bbpos">建议仓位 <b>' + esc(b.pos_text) + '</b> · ' + esc(b.note || '') + '</span>' +
-      '</div>';
-    h += '<div class="bbbar">' + BB_SEGS.map(function(s){
-        return '<i class="' + s[0] + '" style="width:' + s[1] + '%;background:' +
-          (BB_LIGHT[s[0]] || 'var(--accent)') + '"></i>';
-      }).join('') +
-      '<span class="bbpin" style="left:calc(' + Number(d.score) + '% - 1px)"></span></div>';
-    h += '<div class="bbgrp">';
-    (d.groups || []).forEach(function(g){
-      h += '<div><div class="bbh"><span class="nm">' + esc(g.name) + '</span>' +
-        '<span class="w">权重 ' + Math.round(g.weight * 100) + '%</span>' +
-        '<span class="sc">' + (g.score == null
-          ? '<span style="color:var(--tx3)">缺数</span>' : Number(g.score).toFixed(0)) + '</span></div>';
-      (g.dims || []).forEach(function(x){
-        var dots = '';
-        for(var i = 1; i <= 5; i++) dots += '<i class="' + (i <= x.raw ? 'on' : '') + '"></i>';
-        h += '<div class="bbdim" title="' + esc(x.status) + '"><span class="nm">' + esc(x.name) +
-          '</span><span class="dots">' + dots + '</span><span class="st">' + esc(x.status) + '</span></div>';
-      });
-      if(g.missing && g.missing.length){
-        h += '<div class="bbdim"><span class="nm" style="color:var(--tx3)">' + esc(g.missing.join('/')) +
-          '</span><span class="st">未取到</span></div>';
-      }
-      h += '</div>';
-    });
-    h += '</div>';
-    h += renderFearGreed(r.fear_greed);
+      (stale ? ' <span class="bbstale" id="bbStaleTag" title="' + esc(st.alert || ('温度数据截至 ' + d.date + '，非当日')) + '">温度截至 ' + esc(String(d.date || '—').slice(5)) + '·非当日</span>' : '');
+
+    var h = '';
+    if(stale){
+      h += '<div class="bbalert" id="bbStaleAlert" title="' + esc(st.alert || '') + '"><span class="badge">⚠ 温度数据截至 ' + esc(d.date || '—') + ' 日（非当日）</span>' +
+        '<span class="hint">' + esc(st.alert || ('应落库 ' + (st.expected_date || '当日') + '；上游 13 维画像收盘后重算滞后时本地每 10 分钟重试至落库。')) +
+        (st.next_retry_at_str ? ' · 下次重试 ' + esc(st.next_retry_at_str.slice(11, 16)) : '') +
+        '</span></div>';
+    }
+    // —— 首屏大仪表 ——
+    h += '<div class="bbhero2">' +
+      '<div class="bbgauge">' +
+        '<div><div class="num">' + Number(d.score).toFixed(1) + '<small>/100</small></div>' +
+        '<div class="dline">' + (stale ? '<span class="bbstale">温度截至 ' + esc(String(d.date || '—').slice(5)) + '·非当日</span>' : '') + '</div></div>' +
+        '<div class="meta">' +
+          '<span class="band"><span class="bblight ' + b.light + '" style="background:' + lc + '"></span>' + esc(b.name) +
+          ' <span style="font-size:11px;font-weight:400;color:var(--tx3)">' + esc(b.note || '') + '</span></span>' +
+          '<span class="d">' + bbDeltaHTML(hs.delta) +
+            (hs.prev_date ? '<span style="color:var(--tx3)">（' + esc(String(hs.prev_date).slice(5)) + '）</span>' : '') +
+          '</span>' +
+          '<span class="q">历史分位 <b style="color:var(--tx)">' + (hs.pct_rank == null ? '—' : (hs.pct_rank * 100).toFixed(0) + '%') + '</b>' +
+            '（已落库 ' + (hs.sample_n || 0) + ' 天样本，严格小于口径' + (hs.sample_start ? '；' + esc(hs.sample_start) + '~' + esc(hs.sample_end) : '') + '）</span>' +
+        '</div>' +
+      '</div>' +
+      '<div class="bbmain">' +
+        '<div class="bbscale"><div class="bbbar">' + BB_SEGS.map(function(s){
+          return '<i class="' + s[0] + '" style="width:' + s[1] + '%;background:' + (BB_LIGHT[s[0]] || 'var(--accent)') + '"></i>';
+        }).join('') + '<span class="bbpin" style="left:calc(' + Math.max(0, Math.min(100, Number(d.score))) + '% - 1px)"></span>' +
+          '<span class="bandpin" style="left:' + Math.max(3, Math.min(97, Number(d.score))) + '%">' + Number(d.score).toFixed(1) + ' · ' + esc(b.name) + '</span></div>' +
+          '<div class="ticks"><span>0 冰点</span><span>20</span><span>40</span><span>60</span><span>80</span><span>90</span><span>100 疯狂</span></div></div>' +
+        '<div class="bbpos2">模型参考仓位 <b>' + esc(b.pos_text) + '</b> · ' + esc(b.note || '') +
+          '<div class="note">' + BB_POS_RULING + '（复盘页同口径）</div></div>' +
+        '<div class="bbtwo">' +
+          '<div class="bbcard2"><div class="k">📈 40 日区间' + (hs.window_n ? '<span style="color:var(--tx3)">（' + hs.window_n + ' 天）</span>' : '') + '</div>' +
+            '<div class="v">均值 ' + bbFmt(hs.window_mean, 1) + '</div>' +
+            '<div class="s">' + (hs.window_high ? '峰 ' + bbFmt(hs.window_high.score, 1) + '（' + esc(String(hs.window_high.date || '').slice(5)) + '）' : '') +
+            (hs.window_low ? ' · 谷 ' + bbFmt(hs.window_low.score, 1) + '（' + esc(String(hs.window_low.date || '').slice(5)) + '）' : '') + '</div></div>' +
+          '<div class="bbcard2"><div class="k">🧭 情绪阶段 <span class="ktag ktag-eod">盘后</span></div>' +
+            '<div class="v">' + (d.phase && d.phase.label ? esc(d.phase.label) : '—') + '</div>' +
+            '<div class="s">阶段数据日 ' + esc((d.phase && d.phase.as_of) || '—') +
+            (d.phase && d.phase.source === 'limitup' ? ' · 当日涨停梯队' : ' · 日线梯队') + '</div></div>' +
+        '</div>' +
+      '</div>' +
+    '</div>';
+
+    // —— 13 维区块（贡献 + 条形 + 下钻） ——
+    h += '<div id="bbDimsBox">' + bbRenderDims() + '</div>';
+
+    // —— 恐贪 ——
+    h += renderFearGreed(fg);
+
+    // —— 情绪面六维 ——
     h += '<div class="bbsec"><div class="bbh2">情绪面六维' +
       '<span class="sub">与上面四类是两套切分：六维只看情绪面，估值/量能不在雷达里</span></div>' +
       '<div id="bbRadar" class="bbchart" style="height:300px"></div></div>';
+
+    // —— 温度趋势 ——
     h += '<div class="bbsec"><div class="bbh2">温度趋势' +
-      '<span class="sub" id="bbTrendMeta"></span></div>' +
+      '<span class="sub" id="bbTrendMeta"></span>' +
+      '<button type="button" class="bbtrendbtn" id="bbToRv" style="margin-left:auto">📅 在复盘历史中查看每日详情 →</button></div>' +
       '<div id="bbTrend" class="bbchart"></div></div>';
+
+    // —— 相似温度日后验 ——
+    var sim = (r && r.similar) || {};
+    h += '<div class="bbsec"><div class="bbh2">相似温度日后验' +
+      '<span class="sub">历史温度落在当前值 ±' + (sim.band || 2.5) + ' 内的交易日，其后 1/3/5 日上证涨跌；样本 &lt; ' + (sim.min_sample || 10) + ' 只显示样本数、不给结论</span></div>';
+    if(sim.enabled && sim.conclusion){
+      h += '<div class="bbconcl" style="margin-top:0">' + esc(sim.conclusion) + '</div>';
+      var ss = sim.samples || [];
+      if(ss.length){
+        h += '<div class="bbtbl" style="overflow-x:auto;margin-top:8px"><table style="border-collapse:collapse;font-size:12px;width:100%;min-width:360px">' +
+          '<tr style="color:var(--tx3);font-size:11px;text-align:right"><th style="text-align:left;padding:4px 6px">日期</th><th style="padding:4px 6px">温度</th><th style="padding:4px 6px">后1日</th><th style="padding:4px 6px">后3日</th><th style="padding:4px 6px">后5日</th></tr>';
+        ss.slice().reverse().forEach(function(x){
+          function c(v){ return v == null ? '<span style="color:var(--tx3)">—</span>' : '<span style="color:' + (v > 0 ? 'var(--up)' : (v < 0 ? 'var(--down)' : 'var(--tx3)')) + '">' + (v > 0 ? '+' : '') + Number(v).toFixed(2) + '%</span>'; }
+          h += '<tr style="text-align:right;border-top:1px solid var(--line2)"><td style="text-align:left;padding:4px 6px">' + esc(x.date) + '</td><td style="padding:4px 6px">' + bbFmt(x.temp, 1) + '</td><td style="padding:4px 6px">' + c(x.fwd1) + '</td><td style="padding:4px 6px">' + c(x.fwd3) + '</td><td style="padding:4px 6px">' + c(x.fwd5) + '</td></tr>';
+        });
+        h += '</table></div>';
+      }
+    } else {
+      h += '<div class="bbconcl" style="margin-top:0">' + esc(sim.note || ('历史相似温度样本仅 ' + (sim.sample_n || 0) + ' 个（不足 ' + (sim.min_sample || 10) + ' 个），样本不足，暂不给出后验结论。')) + '</div>';
+    }
+    h += '<div class="bbnote">' + esc(sim.note || '') + '</div></div>';
+
     h += '<div class="bbnote">分数越高代表市场越热，建议仓位越低——90 分以上是「疯狂区」只配 0~10%，' +
       '20 分以下才是「冰点区」配到 60~80%，别按字面把高分当买入信号。' +
       '权重沿用外部模板（估值30/资金25/情绪25/技术20），未经本地拟合；' +
@@ -10083,14 +10430,32 @@ function loadBullbear(){
         ? '上游总评 ' + d.upstream.raw + '，量纲未公开，仅供对照、不参与本页计算。' : '') +
       '以上为统计口径的位置参考，不构成投资建议。</div>';
     el.innerHTML = h;
+
     // 主题切换重绘用：缓存原始响应（option 里的颜色已按当前主题烘焙，不能复用）
     state.chartCache.bbRadar = (r && r.radar) || {};
+    state.chartCache.bbDims = r;
     drawBBRadar((r && r.radar) || {});
-    // 历史序列单独取：与实时快照不是一个缓存粒度，且趋势图可以先空着
-    return api('/api/bullbear/history?days=365');
-  }).then(function(hr){
-    state.chartCache.bbTrend = hr || {};
-    drawBBTrend(hr || {});
+    bbBindDims();
+    var rvBtn = $('bbToRv');
+    if(rvBtn) rvBtn.addEventListener('click', function(){ switchTab('rvhist'); });
+
+    // 历史序列 + 上证指数叠加：并行取
+    return Promise.all([api('/api/bullbear/history?days=365'),
+                        api('/api/kline?code=sh000001&period=1d&count=120&with_indicators=0').catch(function(){ return null; })]).then(function(arr){
+      return {hr: arr[0] || {}, kl: arr[1] || null};
+    });
+  }).then(function(pack){
+    if(!pack) return;
+    var hr = pack.hr || {};
+    state.chartCache.bbTrend = hr;
+    bbState.hist = hr;
+    var kl = (pack.kl && pack.kl.klines) || [];
+    var byDate = {};
+    kl.forEach(function(k){ if(k && k.date) byDate[String(k.date).slice(0, 10)] = k.close; });
+    // 挂在 bbState 上而不是 bbState.data（后者是接口整包 {data,radar,...}，挂到 .data 里下钻图读不到）
+    bbState.overlay = {byDate: byDate};
+    drawBBTrend(hr);
+    if(bbState.dim) bbDrawDrill();
     scheduleBullbear();
   }).catch(function(e){ die(el, '市场温度加载失败：' + errText(e)); scheduleBullbear(); });
 }
@@ -10101,7 +10466,6 @@ var BB_BANDS_AREA = [
   [40, 60, 'rgba(252,213,53,.12)'], [60, 80, 'rgba(224,140,26,.12)'],
   [80, 90, 'rgba(246,70,93,.12)'], [90, 100, 'rgba(192,34,57,.14)']
 ];
-
 function drawBBRadar(rd){
   var el = $('bbRadar');
   if(!el) return;
@@ -10182,7 +10546,7 @@ function drawBBTrend(hr){
     if(mt) mt.textContent = '尚未积累';
     return;
   }
-  if(mt) mt.textContent = items.length + ' 天 · ' + items[0].date + ' 起';
+  if(mt) mt.innerHTML = items.length + ' 天 · ' + esc(items[0].date) + ' 起 · <span style="color:var(--tx3)">点击任意一天可跳转复盘历史当日详情 ⤴</span>';
   if(items.length < 2){
     // 一个点画不出趋势线。13 维历史从未落过库，无法回补——与其画一条假线，
     // 不如明说要攒几天。
@@ -10192,38 +10556,75 @@ function drawBBTrend(hr){
       '历史 13 维此前从未入库，无法回补。</div>';
     return;
   }
+  var scores = items.map(function(x){ return Number(x.score); });
+  var total = scores.reduce(function(a,b){ return a + b; }, 0);
+  var mean = total / scores.length;
+  var hiI = 0, loI = 0;
+  scores.forEach(function(v, i){ if(v > scores[hiI]) hiI = i; if(v < scores[loI]) loI = i; });
   var c = ec('bbTrend');
   if(!c) return;
-  c.setOption({
+  var ph = bbState.overlay || {byDate: {}};
+  var opt = {
     tooltip: { trigger: 'axis', backgroundColor: ecv('--ec-tip-bg'),
       borderColor: ecv('--ec-line'),
       textStyle: { color: ecv('--ec-text'), fontSize: 12 },
       formatter: function(ps){
         var p = ps && ps[0]; if(!p) return '';
-        return p.axisValue + '<br/>温度 ' + p.data + '（' +
-          (items[p.dataIndex] ? (items[p.dataIndex].band || '') : '') + '）';
+        var it = items[p.dataIndex] || {};
+        var sh = ph.byDate[it.date];
+        var dlt = it.delta == null ? '' : ' · 较前日 ' + (it.delta > 0 ? '+' : '') + it.delta.toFixed(1);
+        return '<b>' + p.axisValue + '</b><br/>温度 ' + p.data + (it.band ? '（' + esc(it.band) + '）' : '') + dlt +
+          (sh != null ? '<br/>上证指数 ' + Number(sh).toFixed(2) : '') +
+          '<br/><span style="color:' + ecv('--tx3') + '">点击查看复盘历史当日详情</span>';
       } },
-    grid: { left: 44, right: 18, top: 16, bottom: 26 },
+    grid: { left: 44, right: 64, top: 20, bottom: 52 },
     xAxis: { type: 'category', boundaryGap: false,
       data: items.map(function(x){ return x.date; }),
       axisLine: { lineStyle: { color: ecv('--ec-line') } },
       axisLabel: { fontSize: 10.5, color: ecv('--ec-text'),
         formatter: function(v){ return String(v).slice(5); } },
-        // x 轴网格线默认色 #E0E6F1 在深色主题下过亮，显式关掉
-        splitLine: { show: false } },
+      // x 轴网格线默认色 #E0E6F1 在深色主题下过亮，显式关掉
+      splitLine: { show: false } },
     yAxis: { min: 0, max: 100, splitLine: { lineStyle: { color: ecv('--ec-split') } },
       axisLabel: { fontSize: 10.5, color: ecv('--ec-text') } },
     series: [{
-      type: 'line', smooth: true, symbolSize: 4,
-      data: items.map(function(x){ return x.score; }),
-      lineStyle: { width: 2, color: 'rgba(252,213,53,.9)' },
-      itemStyle: { color: 'rgba(252,213,53,.9)' },
+      type: 'line', smooth: true, symbolSize: 5,
+      data: scores,
+      lineStyle: { width: 2, color: 'rgba(252,213,53,.95)' },
+      itemStyle: { color: 'rgba(252,213,53,.95)' },
       areaStyle: { color: 'rgba(252,213,53,.10)' },
-      markArea: { silent: true, data: BB_BANDS_AREA.map(function(b){
-          return [{ yAxis: b[0], itemStyle: { color: b[2] } }, { yAxis: b[1] }]; }) }
-    }]
-  }, true);
+      // 阶段色带：y 轴 0~100 前提下直接按分数区间铺底（不依赖类目轴顺序）
+      markArea: { silent: true, data: BB_BANDS_AREA.slice().reverse().map(function(b){
+          return [{ yAxis: b[1], itemStyle: { color: b[2] } }, { yAxis: b[0] }]; }) },
+      markLine: { silent: true, symbol: 'none', lineStyle: { color: ecv('--ec-text'), type: 'dashed', opacity: .6 },
+        label: { formatter: '均值 ' + mean.toFixed(1), fontSize: 10, color: ecv('--ec-text'), position: 'insideEndTop', distance: 2 },
+        data: [{ yAxis: Number(mean.toFixed(1)) }] },
+      markPoint: { silent: true, symbol: 'pin', symbolSize: 42,
+        label: { fontSize: 10, color: '#1f2328', fontWeight: 600 },
+        data: [
+          { coord: [hiI, scores[hiI]], value: '峰 ' + scores[hiI].toFixed(1), itemStyle: { color: 'rgba(217,52,43,.85)' },
+            label: { formatter: '峰 ' + scores[hiI].toFixed(1), color: '#fff' } },
+          { coord: [loI, scores[loI]], value: '谷 ' + scores[loI].toFixed(1), itemStyle: { color: 'rgba(18,161,92,.85)' },
+            label: { formatter: '谷 ' + scores[loI].toFixed(1), color: '#fff' } }
+        ] }
+    }],
+    dataZoom: [{ type: 'inside', start: 0, end: 100 }]
+  };
+  c.setOption(opt, true);
+  // 点击某日 → 跳复盘历史当日详情（抽屉）；先切页再打开抽屉，保证 rvhS 已初始化
+  c.off('click');
+  c.on('click', function(p){
+    if(!p || p.dataIndex == null) return;
+    var it = items[p.dataIndex]; if(!it || !it.date) return;
+    var d = it.date;
+    switchTab('rvhist');
+    setTimeout(function(){
+      if(typeof rvhOpen === 'function') rvhOpen(d, true);
+      else if(typeof rvhDrawer === 'function') rvhDrawer(d, true);
+    }, 60);
+  });
 }
+// 复盘历史抽屉关闭后，若「牛熊速查」已加载过，回调时重绘趋势图（rd 主题色）
 function scheduleBullbear(){
   if(bbState.timer) clearTimeout(bbState.timer);
   // 温度是日频画像，5 分钟轮询足够；连板那种 30s 的量级在这里只是白烧上游
