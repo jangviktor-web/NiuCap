@@ -2691,9 +2691,199 @@ body.side-mini .side-btn .s-lb{display:none}
   .rvh-h .sub{display:block;margin-top:2px}
   .rvh-h .rt{display:block;margin:3px 0 0;font-size:11px}
 }
+
+/* ======================================================================
+   首屏 CLS 修复（2026-12-17）· 异步卡片占位 / 骨架（只改前端占位）
+   ----------------------------------------------------------------------
+   问题：首屏 7 张异步卡初始高度远小于数据回来后的高度（手机实测 #tempCard
+   从 212 → 1860、#rankCard 252 → 1752，宏观/黄金/竞价 3 张初始还 display:none），
+   一次加载把下方整页顶下去：手机 CLS 1.3+、桌面 0.9+。
+   做法（不改接口 / 数据口径 / 温度与牛熊计算 / 刷新频率）：
+   1) 每张卡 min-height = 该断点下实测「加载完成」高度（含小余量），卡体改纵向
+      flex、.card-b flex:1 铺满 → 骨架态卡高 == 完成态卡高；
+   2) .card-h 也预留完成态高度（手机端 meta 会折两行，先占住，回来不挤）；
+   3) 卡内骨架用与真实内容相同的结构与类名（表格行数与真实一致：榜单 30 行 /
+      黄金 6 行 / 竞价 6 行；图表用同 viewBox 的 svg 占位，高度随宽度等比）；
+   4) 指数条 / 页内目录 / 手机底栏 / 顶栏状态区首屏即占位（目录原先 :empty 时
+      display:none，margin-top 塌陷还让 .wrap 整体下移 10px）。
+   数值来源：2026-12-17 Playwright 实测 1440×900 / 390×844 加载完成高度
+   （light + dark 两套主题取大值，另留 4~20px 余量）。见 /tmp/scan_*.json。
+   ====================================================================== */
+.card.resv{display:flex;flex-direction:column}
+.card.resv>.card-h{flex:none;align-items:flex-start;align-content:flex-start}
+/* 首帧解除侧栏/正文宽度过渡，避免预置 side-mini 时仍触发 0.22s 宽度动画（第二帧后移除 boot 恢复切换动画） */
+body.boot,body.boot #side{transition:none!important}
+.card.resv>.card-b{flex:1 1 auto;min-height:0}
+
+/* —— 桌面（≥1520，实测 1920 / 1600 / 1520）—— */
+:root{
+  --ph-temp:966px;  --ph-temp-hh:60px;  --ph-temp-phase:468px;
+  --ph-breadth:1074px; --ph-breadth-hh:60px;
+  --ph-macro:270px; --ph-macro-hh:60px;
+  --ph-gold:410px;  --ph-gold-hh:60px;
+  --ph-auc:414px;   --ph-auc-hh:60px;
+  --ph-rankbar:80px;
+  --ph-rank:1714px; --ph-rank-hh:60px;
+  --ph-idx:108px; --ph-toc:52px;
+}
+@media(min-width:1400px) and (max-width:1519px){ :root{
+  --ph-temp:956px; --ph-breadth:1032px;
+} }
+@media(min-width:1300px) and (max-width:1399px){ :root{
+  --ph-temp:1030px; --ph-breadth:1006px; --ph-temp-phase:470px;
+} }
+@media(min-width:1240px) and (max-width:1299px){ :root{
+  --ph-temp:962px; --ph-breadth:1034px; --ph-temp-phase:470px;
+} }
+@media(min-width:1200px) and (max-width:1239px){ :root{
+  --ph-temp:1030px; --ph-breadth:1012px; --ph-temp-phase:470px;
+} }
+@media(min-width:1100px) and (max-width:1199px){ :root{
+  --ph-temp:1030px; --ph-breadth:980px; --ph-temp-phase:470px;
+} }
+@media(min-width:1000px) and (max-width:1099px){ :root{
+  --ph-temp:1048px; --ph-breadth:950px; --ph-temp-phase:470px; --ph-idx:212px;
+} }
+@media(min-width:920px) and (max-width:999px){ :root{
+  --ph-temp:1096px; --ph-breadth:916px; --ph-macro:270px; --ph-temp-phase:470px; --ph-idx:212px;
+} }
+@media(min-width:901px) and (max-width:919px){ :root{
+  --ph-temp:1200px; --ph-breadth:876px; --ph-macro:398px; --ph-temp-phase:470px; --ph-idx:212px;
+} }
+/* —— 平板 / 小窗口（641~900，按列布局再分档）—— */
+@media(min-width:851px) and (max-width:900px){ :root{
+  --ph-temp:1084px; --ph-temp-phase:470px; --ph-breadth:908px; --ph-macro:260px;
+  --ph-gold:398px; --ph-auc:400px; --ph-rankbar:92px; --ph-rank:1702px;
+  --ph-idx:212px; --ph-toc:66px;
+} }
+@media(min-width:801px) and (max-width:850px){ :root{
+  --ph-temp:1174px; --ph-temp-phase:470px; --ph-breadth:878px; --ph-macro:376px;
+  --ph-gold:398px; --ph-auc:400px; --ph-rankbar:92px; --ph-rank:1702px;
+  --ph-idx:212px; --ph-toc:66px;
+} }
+@media(min-width:721px) and (max-width:800px){ :root{
+  --ph-temp:1180px; --ph-temp-phase:470px; --ph-breadth:868px; --ph-macro:376px;
+  --ph-gold:398px; --ph-auc:400px; --ph-rankbar:92px; --ph-rank:1702px;
+  --ph-idx:212px; --ph-toc:66px;
+} }
+@media(min-width:641px) and (max-width:720px){ :root{
+  --ph-temp:1292px; --ph-temp-phase:470px; --ph-breadth:812px; --ph-macro:376px;
+  --ph-gold:444px; --ph-auc:428px; --ph-rankbar:92px; --ph-rank:1730px;
+  --ph-idx:212px; --ph-toc:66px;
+} }
+/* —— 大手机 / 小平板（521~640）—— */
+@media(min-width:521px) and (max-width:640px){ :root{
+  --ph-temp:1336px; --ph-temp-phase:490px; --ph-breadth:780px; --ph-macro:432px;
+  --ph-gold:444px; --ph-auc:428px; --ph-rankbar:120px; --ph-rank:1730px;
+  --ph-idx:404px; --ph-toc:66px;
+  --ph-temp-hh:60px; --ph-breadth-hh:60px; --ph-macro-hh:60px; --ph-gold-hh:60px;
+  --ph-auc-hh:60px; --ph-rank-hh:60px;
+} }
+/* —— 501~520 —— */
+@media(min-width:501px) and (max-width:520px){ :root{
+  --ph-temp:1386px; --ph-temp-phase:520px; --ph-breadth:780px; --ph-macro:452px;
+  --ph-gold:444px; --ph-auc:428px; --ph-rankbar:120px; --ph-rank:1730px;
+  --ph-idx:404px; --ph-toc:66px;
+  --ph-temp-hh:90px; --ph-breadth-hh:90px; --ph-macro-hh:60px; --ph-gold-hh:60px;
+  --ph-auc-hh:60px; --ph-rank-hh:60px;
+} }
+/* —— 481~500 —— */
+@media(min-width:481px) and (max-width:500px){ :root{
+  --ph-temp:1712px; --ph-temp-phase:540px; --ph-breadth:804px; --ph-macro:444px;
+  --ph-gold:444px; --ph-auc:428px; --ph-rankbar:120px; --ph-rank:1730px;
+  --ph-idx:404px; --ph-toc:66px;
+  --ph-temp-hh:90px; --ph-breadth-hh:90px; --ph-macro-hh:60px; --ph-gold-hh:60px;
+  --ph-auc-hh:60px; --ph-rank-hh:60px;
+} }
+/* —— 手机（414~480）—— */
+@media(min-width:414px) and (max-width:480px){ :root{
+  --ph-temp:1840px; --ph-temp-phase:620px; --ph-breadth:902px; --ph-macro:464px;
+  --ph-gold:454px; --ph-auc:446px; --ph-rankbar:124px; --ph-rank:1760px;
+  --ph-idx:406px; --ph-toc:66px;
+  --ph-temp-hh:112px; --ph-breadth-hh:112px; --ph-macro-hh:92px; --ph-gold-hh:60px;
+  --ph-auc-hh:62px; --ph-rank-hh:92px;
+} }
+/* —— 手机（390~413，390×844 基准）—— */
+@media(min-width:390px) and (max-width:413px){ :root{
+  --ph-temp:1898px; --ph-temp-phase:668px; --ph-breadth:902px; --ph-macro:464px;
+  --ph-gold:454px; --ph-auc:446px; --ph-rankbar:124px; --ph-rank:1760px;
+  --ph-idx:406px; --ph-toc:66px;
+  --ph-temp-hh:112px; --ph-breadth-hh:112px; --ph-macro-hh:92px; --ph-gold-hh:60px;
+  --ph-auc-hh:62px; --ph-rank-hh:92px;
+} }
+/* —— 小手机（375~389）—— */
+@media(min-width:375px) and (max-width:389px){ :root{
+  --ph-temp:1922px; --ph-temp-phase:692px; --ph-breadth:888px; --ph-macro:482px;
+  --ph-gold:492px; --ph-auc:446px; --ph-rankbar:130px; --ph-rank:1780px;
+  --ph-idx:406px; --ph-toc:66px;
+  --ph-temp-hh:112px; --ph-breadth-hh:112px; --ph-macro-hh:92px; --ph-gold-hh:60px;
+  --ph-auc-hh:62px; --ph-rank-hh:92px;
+} }
+/* —— 小手机（360~374）—— */
+@media(min-width:360px) and (max-width:374px){ :root{
+  --ph-temp:2056px; --ph-temp-phase:824px; --ph-breadth:880px; --ph-macro:480px;
+  --ph-gold:492px; --ph-auc:446px; --ph-rankbar:162px; --ph-rank:1780px;
+  --ph-idx:406px; --ph-toc:66px;
+  --ph-temp-hh:112px; --ph-breadth-hh:112px; --ph-macro-hh:92px; --ph-gold-hh:60px;
+  --ph-auc-hh:62px; --ph-rank-hh:112px;
+} }
+/* —— 超小屏（≤359，实测 340 / 320）—— */
+@media(max-width:359px){ :root{
+  --ph-temp:2364px; --ph-temp-phase:900px; --ph-breadth:910px; --ph-macro:692px;
+  --ph-gold:492px; --ph-auc:446px; --ph-rankbar:164px; --ph-rank:1780px;
+  --ph-idx:406px; --ph-toc:66px;
+  --ph-temp-hh:112px; --ph-breadth-hh:112px; --ph-macro-hh:112px; --ph-gold-hh:60px;
+  --ph-auc-hh:62px; --ph-rank-hh:112px;
+} }
+/* 深色主题榜单表格行高更高（每行约 +2px），单列覆盖避免浅色下多留空白 */
+:root[data-theme="dark"],:root[data-theme="glass"]{ --ph-rank:1800px; }
+@media(min-width:641px) and (max-width:720px){ :root[data-theme="dark"],:root[data-theme="glass"]{ --ph-rank:1828px; } }
+@media(min-width:481px) and (max-width:640px){ :root[data-theme="dark"],:root[data-theme="glass"]{ --ph-rank:1764px; } }
+@media(min-width:375px) and (max-width:480px){ :root[data-theme="dark"],:root[data-theme="glass"]{ --ph-rank:1814px; } }
+@media(max-width:374px){ :root[data-theme="dark"],:root[data-theme="glass"]{ --ph-rank:1814px; } }
+
+#tempCard{min-height:var(--ph-temp)}
+#tempCard>.card-h{min-height:var(--ph-temp-hh)}
+#breadthCard{min-height:var(--ph-breadth)}
+#breadthCard>.card-h{min-height:var(--ph-breadth-hh)}
+#macroCard{min-height:var(--ph-macro)}
+#macroCard>.card-h{min-height:var(--ph-macro-hh)}
+#goldCard{min-height:var(--ph-gold)}
+#goldCard>.card-h{min-height:var(--ph-gold-hh)}
+#auctionCard{min-height:var(--ph-auc)}
+#auctionCard>.card-h{min-height:var(--ph-auc-hh)}
+#rankBarCard{min-height:var(--ph-rankbar)}
+#rankCard{min-height:var(--ph-rank)}
+#rankCard>.card-h{min-height:var(--ph-rank-hh)}
+#idxbar{min-height:var(--ph-idx)}
+#toc-rank{min-height:var(--ph-toc)}
+/* 情绪周期块的骨架/内容占住固定高度：详情异步回来时不会把下方分布条与维度格顶走 */
+#phaseBlock{min-height:var(--ph-temp-phase)}
+
+/* —— 骨架细节 —— */
+.ph{min-width:0}
+.ph svg{pointer-events:none}
+.phnum{color:transparent;background:var(--line2);border-radius:4px}
+/* 顶栏状态区：文字随时间/登录态变化时不挤动相邻元素 */
+#mktClock{width:184px;justify-content:center;overflow:hidden;text-overflow:ellipsis;font-variant-numeric:tabular-nums}
+#uArea{min-width:104px;justify-content:flex-end}
+/* 手机底栏首屏占高（JS 填充菜单项之前不会先矮后高） */
+@media(max-width:900px){ .mnav{min-height:60px} }
 </style>
 </head>
 <body>
+<script>
+/* 首帧前应用侧栏折叠态（与 LS_SIDE 逻辑一致）：避免 ≤1280 首屏先渲染展开侧栏、JS 初始化后再折成 mini 导致整页横向位移 */
+(function(){
+  try{
+    document.body.classList.add('boot');
+    var s=localStorage.getItem('npSide');
+    var mini=(s==='mini')||(s!=='full'&&window.innerWidth<=1280);
+    if(mini)document.body.classList.add('side-mini');
+    requestAnimationFrame(function(){requestAnimationFrame(function(){document.body.classList.remove('boot');});});
+  }catch(e){}
+})();
+</script>
 
 <aside id="side" aria-label="主导航">
   <div class="side-top">
@@ -2803,64 +2993,190 @@ body.side-mini .side-btn .s-lb{display:none}
 <div class="wrap">
   <!-- ================= 市场榜单 ================= -->
   <div class="tab on" id="tab-rank">
-    <div class="toc" id="toc-rank"></div>
-    <div class="idxbar" id="idxbar"></div>
+    <!-- 页内目录：首屏即占位（真实标题，buildTOC 回来只替换不改变高度；空容器会让 .wrap 的 margin-top 塌陷 10px） -->
+    <div class="toc" id="toc-rank">
+      <button type="button">市场温度</button><button type="button">市场宽度</button><button type="button">🌐 宏观风向</button><button type="button">🥇 黄金行情</button><button type="button">⏰ 盘前竞价</button><button type="button">📈 涨幅榜</button><button type="button">市场热点</button><button type="button">异动监控 · 🔴 涨停</button>
+    </div>
+    <!-- 指数条：7 个占位格（真实 7 个指数，同结构占位，回来只换数） -->
+    <div class="idxbar" id="idxbar">
+      <div class="idx"><div class="nm">上证指数</div><div class="pv">—</div><div class="cg">—</div></div>
+      <div class="idx"><div class="nm">深证成指</div><div class="pv">—</div><div class="cg">—</div></div>
+      <div class="idx"><div class="nm">创业板指</div><div class="pv">—</div><div class="cg">—</div></div>
+      <div class="idx"><div class="nm">科创50</div><div class="pv">—</div><div class="cg">—</div></div>
+      <div class="idx"><div class="nm">沪深300</div><div class="pv">—</div><div class="cg">—</div></div>
+      <div class="idx"><div class="nm">中证500</div><div class="pv">—</div><div class="cg">—</div></div>
+      <div class="idx"><div class="nm">北证50</div><div class="pv">—</div><div class="cg">—</div></div>
+    </div>
 
-    <!-- 市场温度（westock 市场总评 + 涨跌分布） -->
-    <div class="card" id="tempCard">
+    <!-- 市场温度（westock 市场总评 + 涨跌分布）· 首屏骨架（结构=完成态，见 s6 说明） -->
+    <div class="card resv" id="tempCard">
       <div class="card-h">
         <h2>市场温度</h2>
         <div class="meta" id="tempMeta">加载中…</div>
       </div>
       <div class="card-b" id="tempBody">
-        <div class="load"><span class="spin"></span>加载中…</div>
+        <div class="ph" data-ph="temp" aria-hidden="true">
+          <div class="tempgrid">
+            <div class="tempkpi"><div class="k">市场综合评分 <span class="ktag">实时</span></div><div class="v">—</div><div class="s">—</div></div>
+            <div class="tempkpi"><div class="k">上涨 / 下跌 <span class="ktag">实时</span></div><div class="v">— / —</div><div class="s">—</div></div>
+            <div class="tempkpi"><div class="k">涨停 / 跌停 <span class="ktag">实时</span></div><div class="v">— / —</div><div class="s">—</div></div>
+            <div class="tempkpi"><div class="k">两市成交额 <span class="ktag">实时</span></div><div class="v">—</div><div class="s">—</div></div>
+          </div>
+          <div id="phaseBlock">
+            <div class="ph-phase" aria-hidden="true">
+              <div style="margin-top:16px;padding-top:14px;border-top:1px dashed var(--line)">
+                <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+                  <span style="font-size:13px;font-weight:600;color:var(--tx1)">市场情绪周期</span>
+                  <span class="ktag ktag-eod">盘后</span>
+                  <span style="font-size:11px;color:var(--tx3)">基于当日涨停梯队（limitup） · 阶段数据日 —</span>
+                </div>
+                <div style="margin-top:10px;display:flex;align-items:center;gap:12px;flex-wrap:wrap">
+                  <span style="display:inline-flex;align-items:center;gap:8px;padding:6px 16px;border-radius:12px;background:var(--neutral-bg);color:var(--tx3);font-size:20px;font-weight:700;border:1px solid var(--line)">—</span>
+                  <span style="font-size:12px;color:var(--tx3)">连板高度 <b style="color:var(--tx1)">—</b> · 首板 <b style="color:var(--tx1)">—</b> · 二板及以上 <b style="color:var(--tx1)">—</b> 家 · 晋级率 <b style="color:var(--tx1)">—%</b></span>
+                </div>
+                <div style="margin-top:10px;padding:8px 12px;border-radius:8px;background:var(--accent-bg);border:1px solid var(--accent-line)">
+                  <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap"><span style="font-size:12px;font-weight:600;color:var(--tx1)">实时连板梯队</span><span class="ktag ktag-live">实时</span><span style="font-size:11px;color:var(--tx3)">基于实时涨停池 · 盘中每 60s 刷新</span></div>
+                  <div style="margin-top:6px;font-size:12px;color:var(--tx3)">连板高度 <b style="color:var(--tx1)">—</b> · 首板 <b style="color:var(--tx1)">—</b> · 二板及以上 <b style="color:var(--tx1)">—</b> 家 · 晋级率 <b style="color:var(--tx1)">—%</b></div>
+                  <div style="margin-top:6px;display:flex;align-items:center;gap:6px;flex-wrap:wrap"><span style="font-size:11px;color:var(--tx3)">盘中热度（粗略）</span><span style="display:inline-flex;align-items:center;padding:2px 10px;border-radius:8px;background:var(--neutral-bg);color:var(--tx3);font-size:13px;font-weight:700;border:1px solid var(--line)">—</span><span style="font-size:11px;color:var(--tx3)">— · 非 6 阶段定级</span></div>
+                </div>
+                <div style="margin-top:10px;display:flex;gap:3px;flex-wrap:wrap"><span style="width:14px;height:14px;border-radius:4px;background:var(--line2)"></span><span style="width:14px;height:14px;border-radius:4px;background:var(--line2)"></span><span style="width:14px;height:14px;border-radius:4px;background:var(--line2)"></span><span style="width:14px;height:14px;border-radius:4px;background:var(--line2)"></span><span style="width:14px;height:14px;border-radius:4px;background:var(--line2)"></span><span style="width:14px;height:14px;border-radius:4px;background:var(--line2)"></span><span style="width:14px;height:14px;border-radius:4px;background:var(--line2)"></span><span style="width:14px;height:14px;border-radius:4px;background:var(--line2)"></span><span style="width:14px;height:14px;border-radius:4px;background:var(--line2)"></span><span style="width:14px;height:14px;border-radius:4px;background:var(--line2)"></span><span style="width:14px;height:14px;border-radius:4px;background:var(--line2)"></span><span style="width:14px;height:14px;border-radius:4px;background:var(--line2)"></span><span style="width:14px;height:14px;border-radius:4px;background:var(--line2)"></span><span style="width:14px;height:14px;border-radius:4px;background:var(--line2)"></span><span style="width:14px;height:14px;border-radius:4px;background:var(--line2)"></span><span style="width:14px;height:14px;border-radius:4px;background:var(--line2)"></span><span style="width:14px;height:14px;border-radius:4px;background:var(--line2)"></span><span style="width:14px;height:14px;border-radius:4px;background:var(--line2)"></span><span style="width:14px;height:14px;border-radius:4px;background:var(--line2)"></span><span style="width:14px;height:14px;border-radius:4px;background:var(--line2)"></span></div>
+                <div style="margin-top:12px">
+                  <div style="display:flex;align-items:center;gap:8px;margin-bottom:6px"><span style="font-size:12px;font-weight:600;color:var(--tx1)">今日主线</span><span class="ktag ktag-live">实时</span></div>
+                  <div style="display:flex;flex-direction:column;gap:4px">
+                    <div style="display:flex;align-items:center;gap:8px;font-size:12px"><span style="min-width:92px;color:var(--tx1);font-weight:600">—</span><span style="color:var(--tx3)">涨停 — 家 · 最高 — 板</span><span style="color:var(--tx3);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:320px">｜—</span></div>
+                    <div style="display:flex;align-items:center;gap:8px;font-size:12px"><span style="min-width:92px;color:var(--tx1);font-weight:600">—</span><span style="color:var(--tx3)">涨停 — 家 · 最高 — 板</span><span style="color:var(--tx3);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:320px">｜—</span></div>
+                    <div style="display:flex;align-items:center;gap:8px;font-size:12px"><span style="min-width:92px;color:var(--tx1);font-weight:600">—</span><span style="color:var(--tx3)">涨停 — 家 · 最高 — 板</span><span style="color:var(--tx3);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:320px">｜—</span></div>
+                    <div style="display:flex;align-items:center;gap:8px;font-size:12px"><span style="min-width:92px;color:var(--tx1);font-weight:600">—</span><span style="color:var(--tx3)">涨停 — 家 · 最高 — 板</span><span style="color:var(--tx3);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:320px">｜—</span></div>
+                    <div style="display:flex;align-items:center;gap:8px;font-size:12px"><span style="min-width:92px;color:var(--tx1);font-weight:600">—</span><span style="color:var(--tx3)">涨停 — 家 · 最高 — 板</span><span style="color:var(--tx3);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:320px">｜—</span></div>
+                    <div style="display:flex;align-items:center;gap:8px;font-size:12px"><span style="min-width:92px;color:var(--tx1);font-weight:600">—</span><span style="color:var(--tx3)">涨停 — 家 · 最高 — 板</span><span style="color:var(--tx3);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:320px">｜—</span></div>
+                    <div style="display:flex;align-items:center;gap:8px;font-size:12px"><span style="min-width:92px;color:var(--tx1);font-weight:600">—</span><span style="color:var(--tx3)">涨停 — 家 · 最高 — 板</span><span style="color:var(--tx3);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:320px">｜—</span></div>
+                    <div style="display:flex;align-items:center;gap:8px;font-size:12px"><span style="min-width:92px;color:var(--tx1);font-weight:600">—</span><span style="color:var(--tx3)">涨停 — 家 · 最高 — 板</span><span style="color:var(--tx3);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:320px">｜—</span></div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+          <div style="margin-top:14px"><div style="font-size:12px;color:var(--tx3);display:flex;align-items:center;gap:6px">涨跌家数分布 <span class="ktag ktag-live">实时</span></div><div class="distbar"><div style="width:40%;background:var(--up)"></div><div style="width:10%;background:var(--line)"></div><div style="width:50%;background:var(--down)"></div></div></div>
+          <div class="dimgrid">
+            <div class="dimcell"><span class="nm">—</span><span class="dots"><i></i><i></i><i></i><i></i><i></i></span></div>
+            <div class="dimcell"><span class="nm">—</span><span class="dots"><i></i><i></i><i></i><i></i><i></i></span></div>
+            <div class="dimcell"><span class="nm">—</span><span class="dots"><i></i><i></i><i></i><i></i><i></i></span></div>
+            <div class="dimcell"><span class="nm">—</span><span class="dots"><i></i><i></i><i></i><i></i><i></i></span></div>
+            <div class="dimcell"><span class="nm">—</span><span class="dots"><i></i><i></i><i></i><i></i><i></i></span></div>
+            <div class="dimcell"><span class="nm">—</span><span class="dots"><i></i><i></i><i></i><i></i><i></i></span></div>
+            <div class="dimcell"><span class="nm">—</span><span class="dots"><i></i><i></i><i></i><i></i><i></i></span></div>
+            <div class="dimcell"><span class="nm">—</span><span class="dots"><i></i><i></i><i></i><i></i><i></i></span></div>
+            <div class="dimcell"><span class="nm">—</span><span class="dots"><i></i><i></i><i></i><i></i><i></i></span></div>
+            <div class="dimcell"><span class="nm">—</span><span class="dots"><i></i><i></i><i></i><i></i><i></i></span></div>
+            <div class="dimcell"><span class="nm">—</span><span class="dots"><i></i><i></i><i></i><i></i><i></i></span></div>
+            <div class="dimcell"><span class="nm">—</span><span class="dots"><i></i><i></i><i></i><i></i><i></i></span></div>
+            <div class="dimcell"><span class="nm">—</span><span class="dots"><i></i><i></i><i></i><i></i><i></i></span></div>
+          </div>
+          <div style="margin-top:10px;font-size:12px;color:var(--tx3);display:flex;align-items:center;gap:6px;flex-wrap:wrap">维度评分 1~5 分，5 分最强。<span class="ktag ktag-eod">盘后</span> 数据来源：腾讯自选股（westock），收盘后统一重算</div>
+          <div class="bbnote" style="margin-top:10px">📏 <b>量表说明</b>：本卡为 0~60 分（30 为中性，≥55 偏多、≤40 偏空）；「牛熊速查」为另一套 0~100 分温度（分数越高越热、建议仓位越低）。两套分数量纲不同，不能直接比较，请看各自的分档与仓位建议。</div>
+        </div>
       </div>
     </div>
 
-    <!-- 市场宽度（方案4：涨跌家数 / 站上MA20比例 / 新高新低，历史序列 + 极值分位） -->
-    <div class="card" id="breadthCard">
+    <!-- 市场宽度（方案4：涨跌家数 / 站上MA20比例 / 新高新低，历史序列 + 极值分位）· 首屏骨架 -->
+    <div class="card resv" id="breadthCard">
       <div class="card-h">
         <h2>市场宽度</h2>
         <div class="meta" id="breadthMeta">加载中…</div>
       </div>
       <div class="card-b" id="breadthBody">
-        <div class="load"><span class="spin"></span>加载中…</div>
+        <div class="ph" data-ph="breadth" aria-hidden="true">
+          <div style="margin-bottom:10px;padding:8px 12px;border-radius:8px;background:var(--accent-bg);border:1px solid var(--accent-line)">
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+              <span style="font-size:12px;font-weight:600;color:var(--tx1)">今日实时广度</span>
+              <span class="ktag ktag-live">实时</span>
+              <span style="font-size:11px;color:var(--tx3)">盘中每 60s 刷新 · 涨跌家数/涨停跌停为实时快照</span>
+            </div>
+            <div style="margin-top:6px;font-size:13px"><span style="color:var(--up)">涨 <span class="phnum">0000</span></span> / <span style="color:var(--down)">跌 <span class="phnum">0000</span></span> / 平 <span class="phnum">000</span> · 涨停 <b style="color:var(--up)"><span class="phnum">00</span></b> / 跌停 <b style="color:var(--down)"><span class="phnum">00</span></b> · 净宽度 <b class="up"><span class="phnum">+000</span></b> <span style="color:var(--tx3)">（宽度 <span class="phnum">00</span>%）</span></div>
+          </div>
+          <div style="font-size:11px;color:var(--tx3);margin-bottom:4px">今日实时（与上方温度卡同源）</div>
+          <div style="display:flex;gap:18px;flex-wrap:wrap;align-items:baseline">
+            <span style="font-size:19px;font-weight:700;font-variant-numeric:tabular-nums"><span style="color:var(--up)">涨 <span class="phnum">0000</span></span> <span style="color:var(--tx3);font-size:14px">/</span> <span style="color:var(--down)">跌 <span class="phnum">0000</span></span> <span style="color:var(--tx3);font-size:12px;font-weight:400">平 <span class="phnum">000</span></span></span>
+            <span style="font-size:13px">站上20日线 <b><span class="phnum">00</span>%</b> <span class="meta">（一年内 <span class="phnum">00</span>% 分位）</span></span>
+            <span style="font-size:13px">新高 <b style="color:var(--up)"><span class="phnum">000</span></b> / 新低 <b style="color:var(--down)"><span class="phnum">000</span></b> <span class="meta">（60 日）</span></span>
+            <span style="font-size:13px">涨停 <b style="color:var(--up)"><span class="phnum">00</span></b> / 跌停 <b style="color:var(--down)"><span class="phnum">00</span></b></span>
+            <span style="font-size:13px">市况 <b><span class="phnum">震荡市</span></b> <span class="meta">(Chop <span class="phnum">00</span>)</span></span>
+          </div>
+          <div style="margin-top:10px"><div style="font-size:12px;color:var(--muted);margin-bottom:2px">涨跌家数差（近 120 日 · 红柱涨多 / 绿柱跌多）</div><svg viewBox="0 0 720 120" style="width:100%;height:auto;display:block" aria-hidden="true"><rect x="4" y="6" width="712" height="108" rx="8" fill="var(--line2)"/></svg></div>
+          <div style="margin-top:10px"><div style="font-size:12px;color:var(--muted);margin-bottom:2px">站上 20 日线的股票比例（近 250 日 · 越低市场越弱）</div><svg viewBox="0 0 720 150" style="width:100%;height:auto;display:block" aria-hidden="true"><rect x="6" y="6" width="708" height="138" rx="8" fill="var(--line2)"/></svg></div>
+          <div style="margin-top:10px"><div style="font-size:12px;color:var(--muted);margin-bottom:2px">市场震荡指数 Chop（近 250 日 · &lt;38.2 趋势市 / &gt;61.8 震荡市 · 合成全市场等权指数）</div><svg viewBox="0 0 720 150" style="width:100%;height:auto;display:block" aria-hidden="true"><rect x="6" y="6" width="708" height="138" rx="8" fill="var(--line2)"/></svg></div>
+          <div style="margin-top:6px;font-size:11px;color:var(--muted);line-height:1.6"><b style="color:var(--tx2)">〔盘后 · 收盘后日线〕</b> <b>怎么看</b>：宽度是市场的「健康档案」。站上20日线比例跌到一年内 5% 分位以下 → 历史上常在阶段底部附近；冲到 95% 分位以上 → 普涨过热。指数涨但新高家数在萎缩 = 上涨后劲不足（背离）。Chop 震荡指数由全市场等权指数的波动结构合成（非真实指数，仅供相对强弱参考）：持续走高 = 横盘震荡、趋势策略吃力；持续走低 = 单边趋势、突破/均线类策略更顺手。涨停/跌停为近似口径（无 ST 标记，ST 实际 5% 会计入）。</div>
+        </div>
       </div>
     </div>
 
-    <!-- 宏观风向（同花顺黄金数据中心 · 日更 T-1）—— 无数据整卡隐藏，不占位 -->
-    <div class="card" id="macroCard" style="display:none">
+    <!-- 宏观风向（同花顺黄金数据中心 · 日更 T-1）· 首屏占位（无数据时由 hideCard 隐藏） -->
+    <div class="card resv" id="macroCard">
       <div class="card-h">
         <h2>🌐 宏观风向</h2>
         <div class="meta" id="macroMeta">加载中…</div>
       </div>
-      <div class="card-b" id="macroBody"></div>
+      <div class="card-b" id="macroBody">
+        <div class="ph" data-ph="macro" aria-hidden="true">
+          <div class="tempgrid">
+            <div class="tempkpi"><div class="k">降息概率（—bp）</div><div class="v">—%</div><div class="s">加载中…</div></div>
+            <div class="tempkpi"><div class="k">10Y 实际利率</div><div class="v">—%</div><div class="s">较前值 —</div></div>
+            <div class="tempkpi"><div class="k">10Y-2Y 期限利差</div><div class="v">—%</div><div class="s">较前值 —</div></div>
+            <div class="tempkpi"><div class="k">恐慌指数（VIX）</div><div class="v">—</div><div class="s">较前值 —</div></div>
+          </div>
+          <div style="margin-top:10px;font-size:12px;color:var(--tx3)">利率与避险指标日更（T-1），实际利率下行、恐慌升温通常利多黄金；数据仅供参考，不构成投资建议。</div>
+        </div>
+      </div>
     </div>
 
-    <!-- 黄金行情（10jqka 报价聚合 · 伦敦金/积存金/AU9999/AUTD）—— 无数据整卡隐藏 -->
-    <div class="card" id="goldCard" style="display:none">
+    <!-- 黄金行情（10jqka 报价聚合 · 伦敦金/积存金/AU9999/AUTD）· 首屏占位（6 行骨架，行数=真实行情条数） -->
+    <div class="card resv" id="goldCard">
       <div class="card-h">
         <h2>🥇 黄金行情</h2>
         <div class="meta" id="goldMeta">加载中…</div>
       </div>
       <div class="card-b np">
-        <div class="tblw"><div id="goldBody"></div></div>
+        <div class="tblw"><div id="goldBody">
+          <div class="ph" data-ph="gold" aria-hidden="true">
+            <table><thead><tr><th class="l">品种</th><th>最新价</th><th>涨跌幅</th><th>涨跌额</th><th>昨收</th><th>行情时间</th></tr></thead><tbody>
+              <tr><td class="l"><b>加载中…</b></td><td>—</td><td><b>—</b></td><td>—</td><td>—</td><td>—</td></tr>
+              <tr><td class="l"><b>加载中…</b></td><td>—</td><td><b>—</b></td><td>—</td><td>—</td><td>—</td></tr>
+              <tr><td class="l"><b>加载中…</b></td><td>—</td><td><b>—</b></td><td>—</td><td>—</td><td>—</td></tr>
+              <tr><td class="l"><b>加载中…</b></td><td>—</td><td><b>—</b></td><td>—</td><td>—</td><td>—</td></tr>
+              <tr><td class="l"><b>加载中…</b></td><td>—</td><td><b>—</b></td><td>—</td><td>—</td><td>—</td></tr>
+              <tr><td class="l"><b>加载中…</b></td><td>—</td><td><b>—</b></td><td>—</td><td>—</td><td>—</td></tr>
+            </tbody></table>
+            <div style="margin-top:8px;font-size:12px;color:var(--tx3)">积存金为银行报价（按克），伦敦金现/AU9999/AUTD 为交易所行情；夜盘时段正常更新。数据仅供参考，不构成投资建议。</div>
+          </div>
+        </div></div>
       </div>
     </div>
 
-    <!-- 盘前竞价（同花顺）—— 无 Key / 无数据时整卡隐藏，不占位 -->
-    <div class="card" id="auctionCard" style="display:none">
+    <!-- 盘前竞价（同花顺）· 首屏占位（6 行骨架=竞价基准条数；无数据时由 hideAuction 隐藏） -->
+    <div class="card resv" id="auctionCard">
       <div class="card-h">
         <h2>⏰ 盘前竞价</h2>
         <div class="meta" id="aucMeta">加载中…</div>
       </div>
       <div class="card-b np">
-        <div id="aucBody"><div class="load"><span class="spin"></span>加载竞价…</div></div>
+        <div id="aucBody">
+          <div class="ph" data-ph="auc" aria-hidden="true">
+            <div style="padding:10px 12px 0;font-size:12px;color:var(--tx2)">短线风向标 · 竞价基准（上游按竞价表现筛选，标签为所属概念）</div>
+            <div class="tblw"><table class="tbl"><thead><tr><th class="l">股票</th><th class="r">竞价涨幅</th><th class="l">概念</th></tr></thead><tbody>
+              <tr><td class="l"><b>加载中…</b> <span class="tag n">—</span> <span style="color:var(--tx3);font-size:12px">000000</span></td><td class="r"><b>—</b></td><td class="l"><span class="ktag">—</span></td></tr>
+              <tr><td class="l"><b>加载中…</b> <span class="tag n">—</span> <span style="color:var(--tx3);font-size:12px">000000</span></td><td class="r"><b>—</b></td><td class="l"><span class="ktag">—</span></td></tr>
+              <tr><td class="l"><b>加载中…</b> <span class="tag n">—</span> <span style="color:var(--tx3);font-size:12px">000000</span></td><td class="r"><b>—</b></td><td class="l"><span class="ktag">—</span></td></tr>
+              <tr><td class="l"><b>加载中…</b> <span class="tag n">—</span> <span style="color:var(--tx3);font-size:12px">000000</span></td><td class="r"><b>—</b></td><td class="l"><span class="ktag">—</span></td></tr>
+              <tr><td class="l"><b>加载中…</b> <span class="tag n">—</span> <span style="color:var(--tx3);font-size:12px">000000</span></td><td class="r"><b>—</b></td><td class="l"><span class="ktag">—</span></td></tr>
+              <tr><td class="l"><b>加载中…</b> <span class="tag n">—</span> <span style="color:var(--tx3);font-size:12px">000000</span></td><td class="r"><b>—</b></td><td class="l"><span class="ktag">—</span></td></tr>
+            </tbody></table></div>
+          </div>
+        </div>
       </div>
     </div>
 
     <!-- 统一工具栏：必须放在三张卡片之外，否则切到热点/异动时下拉会被一起隐藏，回不去 -->
-    <div class="card" id="rankBarCard">
+    <div class="card resv" id="rankBarCard">
       <div class="card-b">
         <div class="hotbar">
           <select class="sel" id="rankSel" title="选择要看的榜单"></select>
@@ -2870,13 +3186,49 @@ body.side-mini .side-btn .s-lb{display:none}
       </div>
     </div>
 
-    <div class="card" id="rankCard">
+    <!-- 榜单：首屏占位（30 行骨架 = 真实榜单 30 行，表头列同真实） -->
+    <div class="card resv" id="rankCard">
       <div class="card-h">
         <h2 id="rankTitle">市场榜单</h2>
         <div class="meta" id="rankMeta">加载中…</div>
       </div>
       <div class="card-b np">
-        <div class="tblw"><div id="rankBody"><div class="load"><span class="spin"></span>加载中…</div></div></div>
+        <div class="tblw"><div id="rankBody">
+          <div class="ph" data-ph="rank" aria-hidden="true">
+            <table><thead><tr><th class="ctr" style="width:44px">#</th><th class="ctr" style="width:38px">自选</th><th class="l">股票</th><th>最新价</th><th>涨跌幅</th><th>成交额</th><th>换手率</th><th>PE</th><th>总市值</th></tr></thead><tbody>
+              <tr><td class="ctr" style="color:var(--tx3)">1</td><td class="ctr">☆</td><td class="l"><div class="nmcell"><b>加载中… <span class="tag n">沪</span></b><span>000000</span></div></td><td>—</td><td><b>—</b></td><td>—</td><td>—</td><td>—</td><td>—</td></tr>
+              <tr><td class="ctr" style="color:var(--tx3)">2</td><td class="ctr">☆</td><td class="l"><div class="nmcell"><b>加载中… <span class="tag n">沪</span></b><span>000000</span></div></td><td>—</td><td><b>—</b></td><td>—</td><td>—</td><td>—</td><td>—</td></tr>
+              <tr><td class="ctr" style="color:var(--tx3)">3</td><td class="ctr">☆</td><td class="l"><div class="nmcell"><b>加载中… <span class="tag n">沪</span></b><span>000000</span></div></td><td>—</td><td><b>—</b></td><td>—</td><td>—</td><td>—</td><td>—</td></tr>
+              <tr><td class="ctr" style="color:var(--tx3)">4</td><td class="ctr">☆</td><td class="l"><div class="nmcell"><b>加载中… <span class="tag n">沪</span></b><span>000000</span></div></td><td>—</td><td><b>—</b></td><td>—</td><td>—</td><td>—</td><td>—</td></tr>
+              <tr><td class="ctr" style="color:var(--tx3)">5</td><td class="ctr">☆</td><td class="l"><div class="nmcell"><b>加载中… <span class="tag n">沪</span></b><span>000000</span></div></td><td>—</td><td><b>—</b></td><td>—</td><td>—</td><td>—</td><td>—</td></tr>
+              <tr><td class="ctr" style="color:var(--tx3)">6</td><td class="ctr">☆</td><td class="l"><div class="nmcell"><b>加载中… <span class="tag n">沪</span></b><span>000000</span></div></td><td>—</td><td><b>—</b></td><td>—</td><td>—</td><td>—</td><td>—</td></tr>
+              <tr><td class="ctr" style="color:var(--tx3)">7</td><td class="ctr">☆</td><td class="l"><div class="nmcell"><b>加载中… <span class="tag n">沪</span></b><span>000000</span></div></td><td>—</td><td><b>—</b></td><td>—</td><td>—</td><td>—</td><td>—</td></tr>
+              <tr><td class="ctr" style="color:var(--tx3)">8</td><td class="ctr">☆</td><td class="l"><div class="nmcell"><b>加载中… <span class="tag n">沪</span></b><span>000000</span></div></td><td>—</td><td><b>—</b></td><td>—</td><td>—</td><td>—</td><td>—</td></tr>
+              <tr><td class="ctr" style="color:var(--tx3)">9</td><td class="ctr">☆</td><td class="l"><div class="nmcell"><b>加载中… <span class="tag n">沪</span></b><span>000000</span></div></td><td>—</td><td><b>—</b></td><td>—</td><td>—</td><td>—</td><td>—</td></tr>
+              <tr><td class="ctr" style="color:var(--tx3)">10</td><td class="ctr">☆</td><td class="l"><div class="nmcell"><b>加载中… <span class="tag n">沪</span></b><span>000000</span></div></td><td>—</td><td><b>—</b></td><td>—</td><td>—</td><td>—</td><td>—</td></tr>
+              <tr><td class="ctr" style="color:var(--tx3)">11</td><td class="ctr">☆</td><td class="l"><div class="nmcell"><b>加载中… <span class="tag n">沪</span></b><span>000000</span></div></td><td>—</td><td><b>—</b></td><td>—</td><td>—</td><td>—</td><td>—</td></tr>
+              <tr><td class="ctr" style="color:var(--tx3)">12</td><td class="ctr">☆</td><td class="l"><div class="nmcell"><b>加载中… <span class="tag n">沪</span></b><span>000000</span></div></td><td>—</td><td><b>—</b></td><td>—</td><td>—</td><td>—</td><td>—</td></tr>
+              <tr><td class="ctr" style="color:var(--tx3)">13</td><td class="ctr">☆</td><td class="l"><div class="nmcell"><b>加载中… <span class="tag n">沪</span></b><span>000000</span></div></td><td>—</td><td><b>—</b></td><td>—</td><td>—</td><td>—</td><td>—</td></tr>
+              <tr><td class="ctr" style="color:var(--tx3)">14</td><td class="ctr">☆</td><td class="l"><div class="nmcell"><b>加载中… <span class="tag n">沪</span></b><span>000000</span></div></td><td>—</td><td><b>—</b></td><td>—</td><td>—</td><td>—</td><td>—</td></tr>
+              <tr><td class="ctr" style="color:var(--tx3)">15</td><td class="ctr">☆</td><td class="l"><div class="nmcell"><b>加载中… <span class="tag n">沪</span></b><span>000000</span></div></td><td>—</td><td><b>—</b></td><td>—</td><td>—</td><td>—</td><td>—</td></tr>
+              <tr><td class="ctr" style="color:var(--tx3)">16</td><td class="ctr">☆</td><td class="l"><div class="nmcell"><b>加载中… <span class="tag n">沪</span></b><span>000000</span></div></td><td>—</td><td><b>—</b></td><td>—</td><td>—</td><td>—</td><td>—</td></tr>
+              <tr><td class="ctr" style="color:var(--tx3)">17</td><td class="ctr">☆</td><td class="l"><div class="nmcell"><b>加载中… <span class="tag n">沪</span></b><span>000000</span></div></td><td>—</td><td><b>—</b></td><td>—</td><td>—</td><td>—</td><td>—</td></tr>
+              <tr><td class="ctr" style="color:var(--tx3)">18</td><td class="ctr">☆</td><td class="l"><div class="nmcell"><b>加载中… <span class="tag n">沪</span></b><span>000000</span></div></td><td>—</td><td><b>—</b></td><td>—</td><td>—</td><td>—</td><td>—</td></tr>
+              <tr><td class="ctr" style="color:var(--tx3)">19</td><td class="ctr">☆</td><td class="l"><div class="nmcell"><b>加载中… <span class="tag n">沪</span></b><span>000000</span></div></td><td>—</td><td><b>—</b></td><td>—</td><td>—</td><td>—</td><td>—</td></tr>
+              <tr><td class="ctr" style="color:var(--tx3)">20</td><td class="ctr">☆</td><td class="l"><div class="nmcell"><b>加载中… <span class="tag n">沪</span></b><span>000000</span></div></td><td>—</td><td><b>—</b></td><td>—</td><td>—</td><td>—</td><td>—</td></tr>
+              <tr><td class="ctr" style="color:var(--tx3)">21</td><td class="ctr">☆</td><td class="l"><div class="nmcell"><b>加载中… <span class="tag n">沪</span></b><span>000000</span></div></td><td>—</td><td><b>—</b></td><td>—</td><td>—</td><td>—</td><td>—</td></tr>
+              <tr><td class="ctr" style="color:var(--tx3)">22</td><td class="ctr">☆</td><td class="l"><div class="nmcell"><b>加载中… <span class="tag n">沪</span></b><span>000000</span></div></td><td>—</td><td><b>—</b></td><td>—</td><td>—</td><td>—</td><td>—</td></tr>
+              <tr><td class="ctr" style="color:var(--tx3)">23</td><td class="ctr">☆</td><td class="l"><div class="nmcell"><b>加载中… <span class="tag n">沪</span></b><span>000000</span></div></td><td>—</td><td><b>—</b></td><td>—</td><td>—</td><td>—</td><td>—</td></tr>
+              <tr><td class="ctr" style="color:var(--tx3)">24</td><td class="ctr">☆</td><td class="l"><div class="nmcell"><b>加载中… <span class="tag n">沪</span></b><span>000000</span></div></td><td>—</td><td><b>—</b></td><td>—</td><td>—</td><td>—</td><td>—</td></tr>
+              <tr><td class="ctr" style="color:var(--tx3)">25</td><td class="ctr">☆</td><td class="l"><div class="nmcell"><b>加载中… <span class="tag n">沪</span></b><span>000000</span></div></td><td>—</td><td><b>—</b></td><td>—</td><td>—</td><td>—</td><td>—</td></tr>
+              <tr><td class="ctr" style="color:var(--tx3)">26</td><td class="ctr">☆</td><td class="l"><div class="nmcell"><b>加载中… <span class="tag n">沪</span></b><span>000000</span></div></td><td>—</td><td><b>—</b></td><td>—</td><td>—</td><td>—</td><td>—</td></tr>
+              <tr><td class="ctr" style="color:var(--tx3)">27</td><td class="ctr">☆</td><td class="l"><div class="nmcell"><b>加载中… <span class="tag n">沪</span></b><span>000000</span></div></td><td>—</td><td><b>—</b></td><td>—</td><td>—</td><td>—</td><td>—</td></tr>
+              <tr><td class="ctr" style="color:var(--tx3)">28</td><td class="ctr">☆</td><td class="l"><div class="nmcell"><b>加载中… <span class="tag n">沪</span></b><span>000000</span></div></td><td>—</td><td><b>—</b></td><td>—</td><td>—</td><td>—</td><td>—</td></tr>
+              <tr><td class="ctr" style="color:var(--tx3)">29</td><td class="ctr">☆</td><td class="l"><div class="nmcell"><b>加载中… <span class="tag n">沪</span></b><span>000000</span></div></td><td>—</td><td><b>—</b></td><td>—</td><td>—</td><td>—</td><td>—</td></tr>
+              <tr><td class="ctr" style="color:var(--tx3)">30</td><td class="ctr">☆</td><td class="l"><div class="nmcell"><b>加载中… <span class="tag n">沪</span></b><span>000000</span></div></td><td>—</td><td><b>—</b></td><td>—</td><td>—</td><td>—</td><td>—</td></tr>
+            </tbody></table>
+          </div>
+        </div></div>
       </div>
     </div>
 
