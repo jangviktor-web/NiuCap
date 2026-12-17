@@ -2578,6 +2578,13 @@ body.side-mini .side-btn .s-lb{display:none}
 .rvh-drawer.open{transform:none}
 .rvh-dh{flex:none;height:56px;display:flex;align-items:center;gap:10px;padding:0 16px;
   border-bottom:1px solid var(--line);background:var(--card)}
+/* 抽屉必须是「实底」面板：glass 主题下 --bg 是 50% 半透明，抽屉内列表/内容区本身
+   又没有背景，底层复盘历史页的日历格子与文字会直接透出来（Chrome 实测 11/05 抽屉
+   整块透出 4869 / 95涨 / 12-11 等）。这里统一用不透明/近不透明底色 + 隔离合成层，
+   覆盖上面 var(--bg) 的半透值。 */
+.rvh-drawer{background:var(--bg);isolation:isolate}
+:root[data-theme="glass"] .rvh-drawer{background:rgba(250,251,255,.97);-webkit-backdrop-filter:none;backdrop-filter:none}
+.rvh-body,.rvh-dlist,.rvh-dmain{background:transparent}
 .rvh-dh .t{font-size:15px;font-weight:700;color:var(--tx)}
 .rvh-dh .t i{font-style:normal;font-size:12px;font-weight:400;color:var(--tx3);margin-left:6px}
 .rvh-dh .x{margin-left:auto;width:36px;height:36px;border-radius:10px;border:1px solid var(--line);
