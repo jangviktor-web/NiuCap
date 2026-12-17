@@ -53,3 +53,4 @@
 - `npx`/`git clone` 到 GitHub 可能被 TLS 拦截；`curl` 下载 tarball 通常可用。
 - AgentMail：SDK 已装、key 存 `~/.agentmail/config.json`（chmod 600），但沙箱出口 IP 被 CloudFront 403 拦截，当前无法收发。
 - 用户习惯：改动先备份、验证后再 commit；tag/release 明确暂不更新；GitHub/Gitee 推送常需其提供凭证。
+- **westock CLI 固定 0.0.2（勿升级）**：0.0.3 的 `market-overview` 输出为空、`lhb` 变参，曾因 0.0.2 每日自检自动升级（rollout）导致「市场温度」「牛熊速查」全挂。现固定副本 `/root/.local/bin/westock.0.0.2_stable`（解包后把升级源 `stockbuddy.qq.com` 等长替换为 `127.0.0.1.invalid` 封堵自动升级，sha256 `d6dd72b3…`），`server/westock.py` 优先使用它、`run.py` 设 `WESTOCK_NO_AUTO_UPGRADE=1`；`westock` 默认路径同步为同版本。原版 0.0.2 备份在 `westock.0.0.2_backup_20261218` / `westock.bak`，恢复脚本 `scripts/fix_westock_cli.sh`。

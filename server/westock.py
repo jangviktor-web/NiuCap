@@ -25,10 +25,17 @@ import requests
 # ---------------------------------------------------------------- CLI 定位
 
 _EXTRA_PATH = "/root/.local/bin"
+# 固定副本：westock 0.0.2 + 升级源域名封堵（CLI 0.0.3 的 market-overview 为空、lhb 变参）
+_STABLE_CLI = os.path.join(_EXTRA_PATH, "westock.0.0.2_stable")
 
 
 def _find_cli() -> Optional[str]:
-    """定位 westock 可执行文件，优先 PATH，其次常见安装位置。"""
+    """定位 westock 可执行文件：WESTOCK_BIN > 0.0.2 固定副本 > PATH > 默认路径。"""
+    env_bin = os.environ.get("WESTOCK_BIN")
+    if env_bin and os.path.isfile(env_bin) and os.access(env_bin, os.X_OK):
+        return env_bin
+    if os.path.isfile(_STABLE_CLI) and os.access(_STABLE_CLI, os.X_OK):
+        return _STABLE_CLI
     hit = shutil.which("westock")
     if hit:
         return hit

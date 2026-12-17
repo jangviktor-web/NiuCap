@@ -38,6 +38,13 @@ def resolve_port(argv):
 
 
 def main():
+    # westock CLI 固定 0.0.2：禁止自动升级（0.0.3+ 识别；0.0.2 已通过封堵升级域名实现）
+    # 并优先指定固定副本，避免 /root/.local/bin/westock 被外部升级覆盖后接口退化。
+    os.environ.setdefault("WESTOCK_NO_AUTO_UPGRADE", "1")
+    stable_cli = "/root/.local/bin/westock.0.0.2_stable"
+    if os.path.isfile(stable_cli) and os.access(stable_cli, os.X_OK):
+        os.environ.setdefault("WESTOCK_BIN", stable_cli)
+
     import uvicorn
     from app import app
 
