@@ -1744,7 +1744,9 @@ td .starbtn{font-size:16px}
 .lu-tier-h{font-weight:650;font-size:14px;margin:4px 0 8px;color:var(--tx);display:flex;align-items:center;gap:8px}
 .lu-cnt{font-size:12px;color:var(--tx3);background:var(--line);border-radius:12px;padding:1px 8px}
 .lu-list{display:flex;flex-wrap:wrap;gap:8px}
-.lu-item{background:#f4f6fb;border:1px solid var(--line2);border-radius:8px;padding:6px 10px;font-size:13px;cursor:pointer;display:flex;align-items:center;gap:6px;transition:.15s}
+/* 标签底色走令牌 --bg2：暗色主题是 #161b21、白天是 #f3f5fa、玻璃是半透白；
+   早先写死 #f4f6fb，导致 dark 下出现一格格白底 + 近白文字的「隐形标签」 */
+.lu-item{background:var(--bg2);border:1px solid var(--line2);border-radius:8px;padding:6px 10px;font-size:13px;cursor:pointer;display:flex;align-items:center;gap:6px;transition:.15s}
 .lu-item:hover{border-color:var(--accent);transform:translateY(-1px)}
 .lu-nm{font-weight:600;color:var(--tx)}
 .lu-item b{font-variant-numeric:tabular-nums}
