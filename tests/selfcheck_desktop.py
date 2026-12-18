@@ -130,7 +130,7 @@ iss = open(os.path.join(ROOT, "installer.iss"), encoding="utf-8-sig").read()
 for needle in ["CreateInputDirPage", "StringChangeEx", "{userappdata}", "config.json",
                "PrepareToInstall", "IsWebView2Installed", "CloseApplications=yes",
                "AppMutex=NiuCap.SingleInstance.Mutex", "chinesesimplified",
-               "MB_DEFBUTTON2", "OutputBaseFilename=NiuCap-Setup-{#MyAppVersion}"]:
+               "MB_DEFBUTTON2", "OutputBaseFilename=NiuCap-Setup-{#MyFileVersion}"]:
     assert needle in iss, needle
 wf = open(os.path.join(ROOT, ".github/workflows/build-desktop.yml"), encoding="utf-8").read()
 for needle in ["--server-only", "windows-2022", "macos-26", "ubuntu-22.04",

@@ -4,6 +4,9 @@
 #ifndef MyAppVersion
   #define MyAppVersion "0.0.0-dev"
 #endif
+#ifndef MyFileVersion
+  #define MyFileVersion "0.0.0-dev"
+#endif
 #define MyAppName "NiuCap"
 #define MyAppPublisher "NiuCap"
 #define MyAppExeName "NiuCap.exe"
@@ -21,7 +24,7 @@ DefaultDirName={autopf}\{#MyAppName}
 DefaultGroupName={#MyAppName}
 ; lowest privileges: falls back to user dir when no admin rights, avoids UAC
 PrivilegesRequired=lowest
-OutputBaseFilename=NiuCap-Setup-{#MyAppVersion}
+OutputBaseFilename=NiuCap-Setup-{#MyFileVersion}
 Compression=lzma2
 SolidCompression=yes
 ArchitecturesInstallIn64BitMode=x64compatible
