@@ -87,7 +87,9 @@ SCOPE_POOLS = {
 # ================================================================
 
 #: 当日已跑标记。放 data/（与 SQLite 同目录），备份/迁移顺手带上。
-CACHE_PATH = os.path.join(_ROOT, "data", "update_cache.json")
+# 桌面冻结态由启动器设 TICK_DATA_DIR 指向用户数据目录；源码态回落项目 data/
+CACHE_PATH = os.path.join(
+    os.environ.get("TICK_DATA_DIR") or os.path.join(_ROOT, "data"), "update_cache.json")
 
 
 def _read_cache() -> dict:

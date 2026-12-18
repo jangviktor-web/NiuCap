@@ -638,6 +638,22 @@ python server/run.py          # 或 ./deploy.sh（后台常驻 + 可选 Cloudfla
 
 仓库未内置 Dockerfile；如需容器化，按 `server/run.py` 暴露的 `8899` 端口自行封装即可，数据卷挂到 `./data`。
 
+### 方式 D：桌面客户端（Windows / macOS / Linux，双击即用）
+
+由 GitHub Actions 三平台在线编译（`Build Desktop` 工作流），产物下发到 Actions artifacts；打 `v*` tag 时自动发布 Release 并附 `SHA256SUMS.txt`：
+
+| 平台 | 产物 | 说明 |
+| --- | --- | --- |
+| Windows | `NiuCap-Setup-<version>.exe` / `NiuCap-Windows-portable-<version>.7z` | 安装器可选安装目录与数据目录（默认 `%APPDATA%\NiuCap`，配置写入 `%APPDATA%\NiuCap\config.json`）；自动检测并安装 Edge WebView2 Runtime |
+| macOS | `NiuCap-macOS-<version>.dmg` | 内含 `.app`（当前未签名/未公证，需右键打开） |
+| Linux | `NiuCap-Linux-x64-<version>.tar.gz` | 解压即用（需要系统 WebKitGTK 以显示窗口） |
+
+- 启动器 `desktop_entry.py` 用 pywebview 内嵌系统 WebView 显示面板；`--server-only --port 8899` 可只跑后端 HTTP（CI 冒烟测试用）。
+- 版本号单一来源：tag `v*`（去掉 `v`）、`workflow_dispatch` 输入，或非 tag 构建 `0.0.0-dev+<短SHA>`。
+- 数据目录：环境变量 `TICK_DATA_DIR` > `%APPDATA%\NiuCap\config.json` > exe 同目录旧 `config.json` > 平台默认。
+- 桌面版默认 SQLite 本地库（不含 `pymysql` 云数据库驱动，云数据库模式请从源码运行）。
+- **许可提示**：桌面包内随附的 `eltdx`（通达信批量数据源）为 **Research-Only License，仅限个人学习 / 研究使用，禁止商业使用**；安装向导与本节均已提示，商用请自行替换为合规数据源，或使用不含 `eltdx` 的数据源降级运行（腾讯源）。
+
 ---
 
 ## 💡 快速上手示例

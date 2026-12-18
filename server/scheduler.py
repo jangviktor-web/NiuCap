@@ -136,8 +136,10 @@ def _do_sync(scope: str, count: int) -> Dict[str, Any]:
     显示成 "300/0"（看着像全军覆没）。
     """
     import sys, os
-    sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(
-        os.path.abspath(__file__))), "scripts"))
+    _root = getattr(sys, "_MEIPASS", None) or os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    _scripts = os.path.join(_root, "scripts")
+    if _scripts not in sys.path:
+        sys.path.insert(0, _scripts)
     import sync_bars as sb
 
     codes = sb.pick_codes(scope, "")
@@ -603,8 +605,8 @@ def selfcheck() -> int:
 
     print("\n[7] sync_via_eltdx 返回值位置（曾把 fail 当 total，显示成 300/0）")
     import inspect, sys as _s, os as _o
-    _s.path.insert(0, _o.path.join(_o.path.dirname(_o.path.dirname(
-        _o.path.abspath(__file__))), "scripts"))
+    _s.path.insert(0, _o.path.join(getattr(_s, "_MEIPASS", None) or _o.path.dirname(
+        _o.path.dirname(_o.path.abspath(__file__))), "scripts"))
     import sync_bars as _sb
     doc = inspect.getdoc(_sb.sync_via_eltdx) or ""
     if "返回 (ok, fail, total_bars, failed_list)" in doc:

@@ -1,10 +1,14 @@
 #!/usr/bin/env python3
-"""桌面打包路径改动自检：不依赖 fastapi 等运行时库。
+"""桌面打包自检：不依赖 fastapi 等运行时库。
 
 运行：python tests/selfcheck_desktop.py
 """
+import json
 import os
+import socket
+import subprocess
 import sys
+import tempfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
@@ -12,7 +16,6 @@ sys.path.insert(0, ROOT)
 import desktop_entry as de
 
 # 1) 端口选择：首选端口可用时返回首选，占用时返回系统分配端口
-import socket
 assert de.free_port(8899) == 8899
 s = socket.socket()
 s.bind(("127.0.0.1", 8899))
@@ -22,25 +25,54 @@ try:
 finally:
     s.close()
 
-# 2) data_dir 优先级：环境变量 > config.json
-import json
-import tempfile
-d = tempfile.mkdtemp()
-cfg = os.path.join(d, "config.json")
-with open(cfg, "w", encoding="utf-8") as f:
-    json.dump({"data_dir": os.path.join(d, "mydata")}, f)
-os.environ["TICK_DATA_DIR"] = os.path.join(d, "envdata")
-assert de.load_data_dir() == os.path.join(d, "envdata")
-del os.environ["TICK_DATA_DIR"]
-old_cfgroot = de.config_root
-de.config_root = lambda: d
-assert de.load_data_dir() == os.path.join(d, "mydata")
-de.config_root = old_cfgroot
+# 2) 参数解析：--server-only / --port，及环境变量别名
+os.environ.pop("NIUCAP_SERVER_ONLY", None)
+os.environ.pop("TICK_DATA_DIR", None)
+assert de.parse_args([]) == (False, None)
+assert de.parse_args(["--server-only", "--port", "9123"]) == (True, 9123)
+assert de.parse_args(["--port=9001"]) == (False, 9001)
+os.environ["NIUCAP_SERVER_ONLY"] = "1"
+assert de.parse_args([])[0] is True
+del os.environ["NIUCAP_SERVER_ONLY"]
 
-# 3) 健康检查超时路径不抛异常
+# 3) data_dir 优先级：环境变量 > 用户 config（%APPDATA%）> exe 同目录旧 config > 默认
+base = tempfile.mkdtemp()
+user_dir = os.path.join(base, "user")
+legacy_dir = os.path.join(base, "legacy")
+os.makedirs(user_dir)
+os.makedirs(legacy_dir)
+orig_ucd, orig_cr = de.user_config_dir, de.config_root
+de.user_config_dir = lambda: user_dir
+de.config_root = lambda: legacy_dir
+try:
+    # 3a) 转义后的 Windows 路径 JSON 样例可正常解析
+    sample = r'{"data_dir": "D:\\NiuCapData"}'
+    assert json.loads(sample)["data_dir"] == r"D:\NiuCapData", json.loads(sample)
+    # 3b) 旧 config 兜底
+    with open(os.path.join(legacy_dir, "config.json"), "w", encoding="utf-8") as f:
+        json.dump({"data_dir": os.path.join(base, "legacy_data")}, f)
+    assert de.load_data_dir() == os.path.abspath(os.path.join(base, "legacy_data"))
+    # 3c) 用户 config 优先于旧 config（带 UTF-8 BOM 也能读）
+    user_data = os.path.join(base, "user_data")
+    with open(os.path.join(user_dir, "config.json"), "w", encoding="utf-8-sig") as f:
+        f.write('{"data_dir": "' + user_data.replace("\\", "\\\\") + '"}')
+    assert de.load_data_dir() == os.path.abspath(user_data)
+    # 3d) 环境变量最高优先级
+    os.environ["TICK_DATA_DIR"] = os.path.join(base, "env_data")
+    assert de.load_data_dir() == os.path.abspath(os.path.join(base, "env_data"))
+    del os.environ["TICK_DATA_DIR"]
+finally:
+    de.user_config_dir, de.config_root = orig_ucd, orig_cr
+
+# 4) 版本比较与当前版本读取
+assert de._version_key("v1.2.0") == (1, 2, 0)
+assert de._version_key("0.0.0-dev+abc") == (0, 0, 0)
+assert de._version_key("1.10.0") > de._version_key("1.9.9")
+
+# 5) 健康检查超时路径不抛异常
 assert de.wait_ready(1, timeout=0.5) is False
 
-# 4) 源码态：WEB_DIR 仍指项目 web/（依赖齐全时可直接 import app）
+# 6) 源码态：WEB_DIR 仍指项目 web/（依赖齐全时可直接 import app）
 code = (
     'import os,sys;'
     'sys.path.insert(0,os.path.join(%r,"server"));'
@@ -49,7 +81,6 @@ code = (
     'print("WEB_DIR="+app.WEB_DIR);'
     'print("DATA_DIR="+app._DATA_DIR)'
 ) % ROOT
-import subprocess
 r = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=30)
 if r.returncode == 0:
     assert ("WEB_DIR=" + os.path.join(ROOT, "web")) in r.stdout, r.stdout
@@ -58,11 +89,14 @@ if r.returncode == 0:
 else:
     print("SOURCE_IMPORT_SKIPPED(deps missing):", r.stderr.strip().splitlines()[-1][:100])
 
-# 5) 四处改动确实读环境变量 / frozen 分支存在
+# 7) 路径改动确实读环境变量 / frozen 分支存在
 checks = {
-    "server/app.py": ["TICK_DATA_DIR", "_MEIPASS", "WEB_DIR"],
+    "server/app.py": ["TICK_DATA_DIR", "_MEIPASS", "WEB_DIR", 'os.path.join(_root, "scripts")'],
     "server/store.py": ["TICK_DATA_DIR", "TICK_DB_PATH"],
     "server/global_signal.py": ["TICK_DATA_DIR"],
+    "server/scheduler.py": ["_MEIPASS", "sync_bars"],
+    "scripts/health_check.py": ["TICK_DATA_DIR", "STATE_DIR"],
+    "scripts/sync_bars.py": ["TICK_DATA_DIR", "CACHE_PATH"],
 }
 for f, needles in checks.items():
     s = open(os.path.join(ROOT, f), encoding="utf-8").read()
@@ -70,26 +104,43 @@ for f, needles in checks.items():
         assert n in s, (f, n)
 print("PATH_EDITS_PRESENT_OK")
 
-# 6) 内嵌窗口：不依赖外部浏览器，webview 在主线程、uvicorn 在后台线程
+# 8) 内嵌窗口 + 纯服务模式 + 崩溃修复
 src = open(os.path.join(ROOT, "desktop_entry.py"), encoding="utf-8").read()
-assert "import webbrowser" not in src
+assert "--server-only" in src and "server_only" in src
 assert "import webview" in src and "webview.create_window" in src
-assert "webview.start()" in src
+assert "webview.start(_update_worker" in src
 assert "threading.Thread(target=server.run" in src
-# 冻结态 stdout/stderr 为 None 必须重定向，否则 uvicorn formatter .isatty() 崩溃
 assert "sys.stdout is None or sys.stderr is None" in src
 assert "sys.stdout = sys.stderr = log" in src
-assert 'webview.create_window("NiuCap"' in src
+assert "webview.create_window(" in src and '"NiuCap"' in src
+assert "webbrowser.open" in src            # 仅更新提示链接，非自动弹浏览器
+assert "MUTEX_NAME" in src
+assert "print(f\"[桌面] 监听地址" in src or "监听地址" in src
 req = open(os.path.join(ROOT, "requirements.txt"), encoding="utf-8").read()
 assert "pywebview" in req
-print("EMBEDDED_WINDOW_OK")
+print("LAUNCHER_CONFIG_OK")
 
-# 7) 打包配置关键字段
+# 9) 打包配置关键字段
 spec = open(os.path.join(ROOT, "NiuCap.spec"), encoding="utf-8").read()
-assert 'pathex=["server"]' in spec and '("web", "web")' in spec and "console=False" in spec
-iss = open(os.path.join(ROOT, "installer.iss"), encoding="utf-8").read()
-assert "CreateInputDirPage" in iss and "config.json" in iss
+for needle in ['pathex=["server"]', '("web", "web")', "console=False",
+               "upx=False", "excludes", "scripts/health_check.py",
+               "scripts/sync_bars.py", "version=_VERSION_INFO", "pymysql"]:
+    assert needle in spec, needle
+iss = open(os.path.join(ROOT, "installer.iss"), encoding="utf-8-sig").read()
+for needle in ["CreateInputDirPage", "StringChangeEx", "{userappdata}", "config.json",
+               "PrepareToInstall", "IsWebView2Installed", "CloseApplications=yes",
+               "AppMutex=NiuCap.SingleInstance.Mutex", "chinesesimplified",
+               "MB_DEFBUTTON2", "OutputBaseFilename=NiuCap-Setup-{#MyAppVersion}"]:
+    assert needle in iss, needle
 wf = open(os.path.join(ROOT, ".github/workflows/build-desktop.yml"), encoding="utf-8").read()
-assert "windows-latest" in wf and "macos-latest" in wf and "ubuntu-latest" in wf
+for needle in ["--server-only", "windows-2022", "macos-14", "ubuntu-22.04",
+               "timeout-minutes", "concurrency", "requirements-lock.txt",
+               "if-no-files-found: error", "SHA256SUMS.txt", "NiuCap-Windows-portable-",
+               "DMyAppVersion", "actions/checkout@"]:
+    assert needle in wf, needle
+lock = open(os.path.join(ROOT, "requirements-lock.txt"), encoding="utf-8").read()
+assert "pyinstaller==6." in lock and "pywebview==" in lock
+assert os.path.isfile(os.path.join(ROOT, "installer", "ChineseSimplified.isl"))
+assert os.path.isfile(os.path.join(ROOT, "scripts", "gen_build_version.py"))
 print("PACKAGING_CONFIG_OK")
 print("ALL_DESKTOP_SELFCHECKS_PASSED")

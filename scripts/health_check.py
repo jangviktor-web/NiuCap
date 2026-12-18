@@ -66,7 +66,8 @@ DEFAULT_URL = os.environ.get("TICK_SITE_URL", "")
 
 _HERE = os.path.dirname(os.path.abspath(__file__))
 _ROOT = os.path.dirname(_HERE)
-STATE_DIR = os.path.join(_ROOT, "data")
+# 桌面冻结态由启动器设 TICK_DATA_DIR 指向用户数据目录；源码态回落项目 data/
+STATE_DIR = os.environ.get("TICK_DATA_DIR") or os.path.join(_ROOT, "data")
 STATE_PATH = os.path.join(STATE_DIR, "health_state.json")
 LOG_PATH = os.path.join(STATE_DIR, "health_alerts.log")
 
