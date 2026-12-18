@@ -39,10 +39,11 @@ exe = EXE(
     bootloader_ignore_signals=False,
     strip=False,
     upx=True,
-    console=False,              # 无黑框；日志写数据目录（后续可加）
+    console=False,              # 无黑框；日志写数据目录
     disable_windowed_traceback=False,
     argv_emulation=False,
     target_arch=None,
+    icon="docs/logo.ico",       # 与 README 同款图标
     codesign_identity=None,
     entitlements_file=None,
 )
