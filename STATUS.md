@@ -23,6 +23,10 @@
   - ⚠️ 口径注意：沪市 T 日当晚可得，沪深齐备日（深交所日频）实际次日早上才齐全——<b>16:00~16:59 自动窗口里深市当日份额尚未发布</b>，窗口只够把沪市推到 T 日，深市要等到次日窗口才补；且 12-17 进程重启后启动补跑只看 16:45 未做国家队补数，故自动链路上数据停在 12-16 直到手动 force
   - 刷新链（2026-12-18 修复）：交易日 16:00~16:59（每 30 分钟，最多 2 次）→ 缓存有缺口时 02:10~02:50 深夜探测一次 → 交易日 09:05~09:35 早间兜底一次；`refresh()` 幂等按「沪深齐备日 >= 应有数据日」，手动「刷新数据」走 `POST /api/national_team/refresh?force=true`
   - 根因：16:00 窗口只能拿沪市（深交所日频份额次日上午才发布），旧逻辑次日无补数窗口 → 深市缺口跨日堆积；已加早间+深夜探测窗口并手动 force 补齐 12-17
+- **复盘涨跌分布空档（2026-12-18 修复）**：12-17 存档 `data.breadth` 八项全 null（`up/down/flat/up_limit/down_limit/up_ratio/turnover_yi/turnover_delta_yi`），但 `/api/market_overview` 的 `changedist` 有真值（07:30 线上实测 `up=2726 down=2615 flat=241 up_limit=50 down_limit=25 turnover_yi=13514.17`）
+  - 根因：12-17 15:36 固化时 `review._breadth()` → `westock.changedist()` 返回空/超时（旧实现只调一次、异常吞成 `{}`），`build().ok` 靠指数仍成立，`capture` 照常写库；此后按日幂等不再补数，`_note_vendor` 因 `down_limit is None` 也未写 `breadth_vendor.json`，重算（本地日线）只能得 2726/2616/236/50/25 与真值有差
+  - 修复（`server/review.py` + `server/app.py`）：`_breadth()` 失败重试 1 次（1.5s）并打日志；`capture()` 新建存档要求 breadth 要点齐全（`up/down/up_limit/down_limit` 非空），否则推迟到下一轮；已有存档 breadth 为空时在「changedist 仍对应当前数据日」（`_breadth_same_day` = `today == _data_date()`）时才自动补齐；新增 `review.repair_breadth()` 与 `POST /api/review/breadth_repair?date=YYYY-MM-DD`（只补空档、跨日拒绝、不动已有数值）；回填 12-17 并把真值写入 `data/breadth_vendor.json`，`recompute_breadth('2026-12-17')` 得 `2726/2615/241/50/25 total=5582 vendor=true` 与存档一致
+  - 验收：`/api/review/history?date=2026-12-17` 存档 breadth 与 07:30 `/api/market_overview` changedist 八项逐项相等；`/api/review/day?date=2026-12-17` 指标 2726/2615/241/50/25、amount 13514、max_height 3；复盘历史抽屉 12-17 显示「上涨/下跌 2726/2615 · 平盘 241 · 涨停/跌停 50/25 · 双口径一致」；`verify_review_guard.py` 25/25 PASS（新增 11 项空档回归）
 - **备份**：`backup_glass_local_20261211_224402/`、`backup_natdata_20261211_224824/`、`backup_premerge_20261212_004345/`（合并前 4 文件 + MD5SUMS）、`*.bak_*_tdx`
 
 ## 已完成的关键工作（近期）

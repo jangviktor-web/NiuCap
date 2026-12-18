@@ -3581,6 +3581,38 @@ def api_review_backfill(force: bool = Query(False)):
     return review.backfill(force=force)
 
 
+@app.post("/api/review/breadth_repair")
+def api_review_breadth_repair(date: str = Query(..., min_length=10, max_length=10),
+                              source: str = Query("manual"),
+                              force: bool = Query(False)):
+    """修复某日复盘存档的空涨跌分布（2026-12-17 故障回填）。
+
+    · 只补「存档 breadth up/down 为 null」的记录；已有数值不动（存档可审计）；
+    · 真值来源：/api/market_overview 的 changedist 在盘前/盘后仍为上一交易日收盘
+      快照（12-18 07:30 线上实测 up=2726 down=2615 flat=241 up_limit=50
+      down_limit=25 turnover_yi=13514.17）。但盘中调用拿的是今日实时值，不能
+      当昨日真值——所以这里要求调用方确认日期匹配：date 必须是「当前 changedist
+      所代表的数据日」= review._data_date()（盘前=上一交易日、收盘后=今日）。
+    · 成功时同步写入 data/breadth_vendor.json，让 recompute_breadth 与存档同口径。
+    """
+    import review
+    try:
+        d_date = review._data_date()
+        if date != d_date:
+            return {"ok": False, "date": date, "changed": False,
+                    "reason": f"{date} 不是当前 changedist 对应的数据日（{d_date}），拒绝用实时值回填历史"}
+        cd = wst.changedist() or {}
+        br = review._breadth_pick(cd)
+        res = review.repair_breadth(date, br, source=source, force=force)
+        # 刷新进程内重算缓存，避免旧的重算值（down 2616/flat 236）继续展示
+        review._RECOMP_CACHE.pop(date, None)
+        return res
+    except Exception as e:                          # noqa: BLE001
+        import traceback
+        traceback.print_exc()
+        return {"ok": False, "date": date, "changed": False, "reason": str(e)}
+
+
 @app.get("/api/margin")
 def api_margin():
     """两融杠杆：余额/融资/融券/杠杆率 + 2010 年起历史序列（东财数据中心）。"""

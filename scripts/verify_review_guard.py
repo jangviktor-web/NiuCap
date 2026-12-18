@@ -164,6 +164,104 @@ def test_api_degrade():
         _restore(funcs)
 
 
+def test_breadth_empty_guard():
+    """2026-12-17 故障回归：固化时 changedist 取不到 → 不落全 null 存档 + 重试 + 补数。"""
+    import copy
+    import westock
+    full = {"up": 2726, "down": 2615, "flat": 241, "up_limit": 50, "down_limit": 25,
+            "up_ratio": 48, "turnover_yi": 13514.17, "turnover_delta_yi": -503.22}
+    keys = ("_load_daily", "_save_daily", "_after_close", "_is_trading_day", "_bars_ready",
+            "_persist_derived", "_note_vendor", "_data_date")
+    orig = {k: getattr(review, k) for k in keys}
+    orig_cd, orig_sleep = westock.changedist, review.time.sleep
+
+    def restore():
+        for k, v in orig.items():
+            setattr(review, k, v)
+        westock.changedist, review.time.sleep = orig_cd, orig_sleep
+
+    try:
+        # 1) _breadth：第一次空、第二次成功 → 重试生效且不 sleep
+        calls = {"n": 0}
+
+        def fake_cd():
+            calls["n"] += 1
+            return {} if calls["n"] == 1 else dict(full)
+
+        westock.changedist = fake_cd
+        review.time.sleep = lambda s: None
+        br = review._breadth()
+        ck("_breadth：首次空后重试成功", review._breadth_ok(br) and calls["n"] == 2 and br["up"] == 2726, (br, calls))
+
+        # 2) _breadth：两次都失败 → 返回八项全 null 结构
+        westock.changedist = lambda: {}
+        br2 = review._breadth()
+        ck("_breadth：两次失败返回八项全 null 结构", isinstance(br2, dict) and br2.get("up") is None
+           and len(br2) == 8 and not review._breadth_ok(br2), br2)
+
+        # 3) capture：当日无存档且 d.breadth 为空 → 推迟固化（不写库）
+        today = review._data_date()
+        touched = {"save": 0, "derived": 0}
+        review._load_daily = lambda: []
+        review._save_daily = lambda lst: touched.__setitem__("save", touched["save"] + 1)
+        review._after_close = lambda: True
+        review._is_trading_day = lambda d: True
+        review._bars_ready = lambda date=None: True
+        review._persist_derived = lambda rec: touched.__setitem__("derived", touched["derived"] + 1)
+        review._note_vendor = lambda date, br: None
+        d_empty = {"ok": True, "indices": [], "breadth": review._breadth_pick({}),
+                   "ladder": {}, "news": [], "overseas": []}
+        rec = review.capture(d_empty)
+        ck("capture：breadth 为空时推迟固化", rec is None and touched["save"] == 0, (rec, touched))
+        d_ok = {"ok": True, "indices": [], "breadth": dict(full),
+                "ladder": {}, "news": [], "overseas": []}
+        rec2 = review.capture(d_ok, ai={"ok": False})
+        ck("capture：breadth 齐全时正常固化",
+           isinstance(rec2, dict) and rec2.get("date") == today and touched["save"] == 1, (rec2, touched))
+    finally:
+        restore()
+
+    # 4) repair_breadth：只补空档、已有不覆盖、写 vendor、幂等
+    recs = copy.deepcopy(orig["_load_daily"]())
+    rec17 = next(x for x in recs if x.get("date") == "2026-12-17")
+    rec17["data"]["breadth"] = review._breadth_pick({})
+    rec16_before = copy.deepcopy(next(x for x in recs if x.get("date") == "2026-12-16"))
+    saved, notes = {}, []
+    try:
+        review._load_daily = lambda: recs
+        review._save_daily = lambda lst: saved.setdefault("lst", list(lst))
+        review._note_vendor = lambda d, b: notes.append((d, dict(b)))
+        review._persist_derived = lambda rec: None
+        r1 = review.repair_breadth("2026-12-17", dict(full), source="test")
+        br17 = next(x for x in recs if x.get("date") == "2026-12-17")["data"]["breadth"]
+        ck("repair_breadth：空档补齐且数值一致", r1.get("changed") is True and br17.get("up") == 2726
+           and br17.get("down") == 2615 and br17.get("flat") == 241 and br17.get("turnover_yi") == 13514.17, r1)
+        ck("repair_breadth：写 vendor 一次", len(notes) == 1 and notes[0][0] == "2026-12-17", notes)
+        r2 = review.repair_breadth("2026-12-17", dict(full), source="test")
+        ck("repair_breadth：幂等（第二次不改）",
+           r2.get("changed") is False and r2.get("reason") == "存档已有涨跌家数，不覆盖", r2)
+        r3 = review.repair_breadth("2026-12-16", dict(full), source="test")
+        rec16 = next(x for x in recs if x.get("date") == "2026-12-16")
+        ck("repair_breadth：已有数值日期不覆盖", r3.get("changed") is False and
+           rec16["data"]["breadth"] == rec16_before["data"]["breadth"], rec16["data"]["breadth"])
+        ck("repair_breadth：不完整真值拒绝",
+           review.repair_breadth("2026-12-17", {"up": 1}, source="test").get("ok") is False)
+        ck("repair_breadth：无存档日期拒绝",
+           review.repair_breadth("2026-12-18", dict(full), source="test").get("ok") is False)
+    finally:
+        restore()
+
+    # 5) breadth_repair 接口：日期必须等于 _data_date()（盘中不能拿实时值回填历史）
+    try:
+        review._data_date = lambda: "2026-12-18"
+        westock.changedist = lambda: dict(full)
+        r_bad = appmod.api_review_breadth_repair("2026-12-17")
+        ck("breadth_repair：跨日拒绝（盘中实时值不能当昨日真值）",
+           r_bad.get("ok") is False and r_bad.get("changed") is False and "拒绝" in (r_bad.get("reason") or ""), r_bad)
+    finally:
+        restore()
+
+
 def main():
     print("== 量能矛盾拦截 ==")
     test_volume_guard()
@@ -171,6 +269,8 @@ def main():
     test_capture_no_typeerror()
     print("== 生成窗口降级接口 ==")
     test_api_degrade()
+    print("== 涨跌分布空档回归（12-17 故障） ==")
+    test_breadth_empty_guard()
     print(f"\n{len(passes)}/{len(passes)+len(fails)} PASS" + ("" if not fails else f"  FAIL: {fails}"))
     return 0 if not fails else 1
 

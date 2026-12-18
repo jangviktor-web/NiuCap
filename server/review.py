@@ -60,18 +60,59 @@ def _indices() -> List[Dict[str, Any]]:
                     "change_pct": None}] if total_amount else [])
 
 
+def _breadth_pick(d: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+    """westock.changedist() 原始返回 → 复盘存档的 breadth 结构。"""
+    d = d or {}
+    return {"up": d.get("up"), "down": d.get("down"), "flat": d.get("flat"),
+            "up_limit": d.get("up_limit"), "down_limit": d.get("down_limit"),
+            "up_ratio": d.get("up_ratio"),
+            # 量能方向校验要用：当前成交额与环比增减（亿元）。拿不到为 None。
+            "turnover_yi": d.get("turnover_yi"),
+            "turnover_delta_yi": d.get("turnover_delta_yi")}
+
+
+def _breadth_ok(br: Optional[Dict[str, Any]]) -> bool:
+    """涨跌家数要点是否齐（涨/跌家数与涨跌停均有值才算取到）。"""
+    br = br or {}
+    return all(br.get(k) is not None for k in ("up", "down", "up_limit", "down_limit"))
+
+
+def _breadth_same_day(today: str) -> bool:
+    """changedist() 现在取到的数据是否就是 `today` 当天的收盘/盘后快照。
+
+    changedist 无日期字段，但它的口径是「盘前（<09:15）为上一交易日收盘快照、
+    交易时段为今日实时、收盘后为今日收盘」。所以：
+      · 盘前（<09:15）：前一天（today 的次日早上）拿到的是 today 的收盘快照 → 可以补；
+      · 交易时段：拿到的是今天实时 → 只有 today == 今天才能补；
+      · 收盘后（>=15:05）：today == 今天才补；否则（次日 09:15~15:05）不补。
+    用日期比较即可，不依赖上游字段：today 必须是「_data_date()」当前指向的日期。
+    """
+    return today == _data_date()
+
+
 def _breadth() -> Dict[str, Any]:
-    try:
-        import westock
-        d = westock.changedist() or {}
-        return {"up": d.get("up"), "down": d.get("down"), "flat": d.get("flat"),
-                "up_limit": d.get("up_limit"), "down_limit": d.get("down_limit"),
-                "up_ratio": d.get("up_ratio"),
-                # 量能方向校验要用：当前成交额与环比增减（亿元）。拿不到为 None。
-                "turnover_yi": d.get("turnover_yi"),
-                "turnover_delta_yi": d.get("turnover_delta_yi")}
-    except Exception:
-        return {}
+    """取涨跌分布（westock.changedist）。
+
+    2026-12-17 故障：15:36 固化时 CLI 返回空/超时，旧实现只调一次、异常还
+    吞成 {}，固化仍照常写库 → 12-17 存档 breadth 八项全 null（市场温度/牛熊
+    速查当时也只有 changedist 这一条依赖，同样空）。修复：失败重试一次（间隔
+    1.5s），仍失败打日志并把空结构显式返回，让 capture 能感知后择机补数。
+    """
+    last_err = ""
+    for attempt in range(2):
+        try:
+            import westock
+            d = westock.changedist() or {}
+            br = _breadth_pick(d)
+            if _breadth_ok(br):
+                return br
+            last_err = f"changedist 返回不完整 keys={sorted(d.keys())}"
+        except Exception as e:                       # noqa: BLE001
+            last_err = f"{type(e).__name__}: {e}"
+        if attempt == 0:
+            time.sleep(1.5)
+    print(f"[review] 涨跌分布取数失败（已重试 1 次）：{last_err}")
+    return _breadth_pick({})
 
 
 _rows_cache: Dict[str, Any] = {"at": 0.0, "rows": None}
@@ -926,6 +967,16 @@ def capture(d: Optional[Dict[str, Any]] = None, ai: Optional[Dict[str, Any]] = N
         # 的宽度/涨停挂到今天的日期上。等 5 分钟后的下一轮再试。
         if not _bars_ready(today):
             return None
+        # 2026-12-17 故障：涨跌分布取不到（changedist 空/超时）也不该落一份
+        # 八项全 null 的存档——那份存档被冻结后当天页面就永远缺宽度（还要人工
+        # 回填）。所以：当日还没有存档、且 d 里的 breadth 要点不全时先不固化，
+        # 等下一轮（5 分钟后）重新 build。已有存档的补数走 _capture_locked。
+        ex = next((x for x in _load_daily() if x.get("date") == today), None)
+        if ex is None:
+            has_br = _breadth_ok((d or {}).get("breadth")) if d is not None else True
+            if not has_br:
+                print(f"[review] {today} 固化推迟：涨跌分布为空（等下一轮重试）")
+                return None
     # 单飞：预热线程与用户请求可能同时进来，重复 capture 会 append 重复行
     # （历史里曾出现过同日两条）。锁的粒度是整段固化，内部没有再次进 capture 的路径。
     # 2026-12-14：再加一把非阻塞状态锁，让并发请求在生成期直接回落上一份完整缓存
@@ -976,6 +1027,21 @@ def _capture_locked(d: Optional[Dict[str, Any]], ai: Optional[Dict[str, Any]],
                 touched = bool(rec.get("ai"))
         except Exception:
             pass                      # AI 失败不阻断固化，事后 /analyze 可补
+    # 2026-12-17 故障补数：存档已存在但涨跌分布全 null（固化时 changedist 取数
+    # 失败，例如 12-17 15:36 那次），下一轮（预热线程每 5 分钟/每小时）再来时
+    # 现取一次 changedist 补齐「当日仍有效」的空广度——但必须先确认取到的是
+    # 同一交易日的数据（盘后到次日 09:15 前 changedist 仍是当日收盘快照）；
+    # 次日盘中再取就是今天的数据，绝不能挂到昨天日期上。补齐后只改 breadth。
+    if not _breadth_ok((rec.get("data") or {}).get("breadth")) and _breadth_same_day(today):
+        try:
+            br = _breadth()
+            if _apply_breadth(rec, br, "changedist_retry"):
+                touched = True
+                _RECOMP_CACHE.pop(today, None)
+                print(f"[review] {today} 涨跌分布已补数：up={br.get('up')} down={br.get('down')} "
+                      f"flat={br.get('flat')} 涨停={br.get('up_limit')} 跌停={br.get('down_limit')}")
+        except Exception as e:                      # noqa: BLE001
+            print(f"[review] {today} 涨跌分布补数失败（下一轮再试）：{e}")
     # 「生成于」只在真的写入新数据/AI 时更新。否则小时巡检与重启会把时间戳
     # 一遍遍刷新，看起来像每天重算了很多次。
     if touched or rec.get("at") is None:
@@ -1075,6 +1141,70 @@ def _note_vendor(date: str, br: Dict[str, Any]) -> None:
         os.replace(tmp, _VENDOR_PATH)
     except Exception:
         pass
+
+
+# ---------------------------------------------------------------- 涨跌分布空档补数
+# 2026-12-17 故障：15:36 固化时 westock.changedist() 没取到（CLI 空/超时），
+# `_breadth()` 把异常吞成 {}，build() 靠指数仍 ok=True，固化照常写库 →
+# 12-17 存档 breadth 八项全 null、derived 涨跌家数也全 null。之后当天再没人
+# 补数（capture 按日幂等直接返回已有记录），页面永远缺宽度。
+# 修复（三层）：
+#   1) _breadth() 失败重试一次并打日志；
+#   2) capture() 新建存档时要求 breadth 要点齐全，否则推迟到下一轮；
+#   3) 存档已有但 breadth 为空时，_capture_locked 在「changedist 仍是同一交易日」
+#      的前提下现取补齐（只改 breadth，不动其它字段）。
+# 历史空档（如 12-17）用 repair_breadth() 从「当日 market_overview 接口返回的
+# changedist 真值」回填，并把真值写入 breadth_vendor.json 供重算口径对齐。
+def _apply_breadth(rec: Dict[str, Any], br: Dict[str, Any], source: str) -> bool:
+    """把一份涨跌分布写进存档：只改 data.breadth（8 项），并刷新派生字段。"""
+    if not isinstance(rec, dict) or not _breadth_ok(br):
+        return False
+    d = dict(rec.get("data") or {})
+    old = d.get("breadth") or {}
+    new = _breadth_pick(br)
+    if old == new:
+        return False
+    d["breadth"] = new
+    rec["data"] = d
+    rec["breadth_repaired"] = {"at": int(time.time()), "source": source}
+    try:
+        _persist_derived(rec)
+    except Exception as e:                          # noqa: BLE001
+        print(f"[review] 补数后派生字段写入失败（忽略）：{e}")
+    return True
+
+
+def repair_breadth(date: str, br: Dict[str, Any], source: str = "manual",
+                   note_vendor: bool = True, force: bool = False) -> Dict[str, Any]:
+    """回填某日存档的空涨跌分布（幂等）。
+
+    br: 该日 changedist 真值（up/down/flat/up_limit/down_limit/up_ratio/
+        turnover_yi/turnover_delta_yi 八项）。
+    默认只补「存档 breadth up/down 为 null」的记录；已有数值的存档不覆盖
+    （存档可审计），除非调用方显式传 force=True（用于人工确认过的修订）。
+    """
+    if not _breadth_ok(br):
+        return {"ok": False, "date": date, "reason": "传入的涨跌分布不完整（up/down/up_limit/down_limit 缺失）"}
+    lst = _load_daily()
+    rec = next((x for x in lst if x.get("date") == date), None)
+    if rec is None:
+        return {"ok": False, "date": date, "reason": "该日没有固化存档"}
+    cur = (rec.get("data") or {}).get("breadth") or {}
+    if not force and cur.get("up") is not None and cur.get("down") is not None:
+        # 已有数值：不覆盖，返回现状（存档可审计，人工修订不在这个入口里做）
+        return {"ok": True, "date": date, "changed": False,
+                "reason": "存档已有涨跌家数，不覆盖", "breadth": cur}
+    changed = _apply_breadth(rec, br, source)
+    if changed:
+        _save_daily(lst)
+        if note_vendor:
+            try:
+                _note_vendor(date, (rec.get("data") or {}).get("breadth") or {})
+            except Exception:
+                pass
+        _RECOMP_CACHE.pop(date, None)
+    return {"ok": True, "date": date, "changed": changed,
+            "breadth": (rec.get("data") or {}).get("breadth")}
 
 
 def _limit_pct_rd(code: str) -> float:
