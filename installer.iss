@@ -20,6 +20,7 @@ Compression=lzma2
 SolidCompression=yes
 ArchitecturesInstallIn64BitMode=x64compatible
 WizardStyle=modern
+SetupIconFile=docs\logo.ico
 UninstallDisplayIcon={app}\{#MyAppExeName}
 
 [Languages]

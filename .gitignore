@@ -29,3 +29,6 @@ cloudflared.tgz
 
 # 带时间戳的编辑前备份（bak_YYYYmmdd_*）
 *.bak_*
+
+# 本地下载测试的编译产物（体积大，绝不入库）
+dist/

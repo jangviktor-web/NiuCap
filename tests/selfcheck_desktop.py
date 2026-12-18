@@ -76,6 +76,10 @@ assert "import webbrowser" not in src
 assert "import webview" in src and "webview.create_window" in src
 assert "webview.start()" in src
 assert "threading.Thread(target=server.run" in src
+# 冻结态 stdout/stderr 为 None 必须重定向，否则 uvicorn formatter .isatty() 崩溃
+assert "sys.stdout is None or sys.stderr is None" in src
+assert "sys.stdout = sys.stderr = log" in src
+assert 'webview.create_window("NiuCap"' in src
 req = open(os.path.join(ROOT, "requirements.txt"), encoding="utf-8").read()
 assert "pywebview" in req
 print("EMBEDDED_WINDOW_OK")

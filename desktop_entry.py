@@ -107,6 +107,13 @@ def main():
     os.environ["TICK_DATA_DIR"] = data_dir
     os.environ.setdefault("TICK_AUTH_REQ_SCREEN", "0")  # 桌面本机自用，默认免登录
 
+    # ponytail: 冻结态 console=False 时 stdout/stderr 是 None，uvicorn 的
+    # 默认 formatter 调 .isatty() 会崩（截图里的 AttributeError）。
+    # 在起服务前指向用户数据目录的真实文件，顺带留下排障日志。
+    if sys.stdout is None or sys.stderr is None:
+        log = open(os.path.join(data_dir, "desktop.log"), "a", encoding="utf-8")
+        sys.stdout = sys.stderr = log
+
     single_instance_lock()
     port = free_port()
     url = f"http://127.0.0.1:{port}"
@@ -134,7 +141,8 @@ def main():
     wait_ready(port)  # 最多等 30s；超时也开窗，页面会显示连接失败
 
     import webview
-    webview.create_window("NiuCap 牛来选股", url,
+    # ponytail: 纯 ASCII 标题，Windows WebView2 传中文 title 会编码错乱
+    webview.create_window("NiuCap", url,
                           width=1360, height=860, min_size=(980, 640))
     webview.start()   # 阻塞直到窗口关闭
     server.should_exit = True
