@@ -690,23 +690,88 @@ def is_trading_day(now: Optional[datetime] = None) -> bool:
     return t.weekday() < 5
 
 
+# 早间补数窗口（北京时间）：深交所日频份额 T+1 上午才发布，16:00~16:59 窗口
+# 只能拿到沪市、深市要等到次日；因此交易日 09:05~09:35 再补一次前一日缺口。
+MORNING_WINDOW_START = "09:05"
+MORNING_WINDOW_END = "09:35"
+
+
+def in_morning_window(now: Optional[datetime] = None) -> bool:
+    """是否在早间补数窗口（交易日 09:05~09:35，北京时间）。"""
+    hm = _now_bj(now).strftime("%H:%M")
+    return MORNING_WINDOW_START <= hm <= MORNING_WINDOW_END
+
+
+# 缺口探测（只读判定，不拉 SharePoint）：最近 3 个「应有数据日」里若有缺失，
+# 就在非交易时段加一个深夜探测窗口（02:10~02:50），次日早间窗口补一次即可。
+GAP_PROBE_START = "02:10"
+GAP_PROBE_END = "02:50"
+GAP_LOOKBACK = 3
+
+
+def trading_day_gap(cache: Dict[str, Any], today: Optional[datetime] = None) -> List[str]:
+    """返回最近 GAP_LOOKBACK 个交易日（<= 今天）中「沪深齐备日」缺失的日期列表。
+
+    只读份额缓存里的 trade_days + shares，不触发任何上游请求。
+    """
+    t = _now_bj(today).replace(tzinfo=None)
+    cal = sorted(_trade_days(cache))
+    if not cal:
+        return []
+    # 「应有数据日」= 今天之前的最后一个交易日（当日份额当晚才出，不算缺口）
+    prev = [d for d in cal if d < t.strftime("%Y%m%d")]
+    if not prev:
+        return []
+    recent = prev[-GAP_LOOKBACK:]
+    comp = _covered_date(cache)
+    return [d for d in recent if d > comp]
+
+
+def in_gap_probe_window(now: Optional[datetime] = None) -> bool:
+    """深夜缺口探测窗口（02:10~02:50）：仅当缓存存在缺口时由守卫唤醒。"""
+    hm = _now_bj(now).strftime("%H:%M")
+    return GAP_PROBE_START <= hm <= GAP_PROBE_END
+
+
+def _is_open_day(days: List[str], ds: str) -> bool:
+    return (ds in days) if days else (datetime.strptime(ds, "%Y%m%d").weekday() < 5)
+
+
+def _next_regular_window(t: datetime, days: List[str]) -> datetime:
+    """下一个常规窗口（早间 09:05 / 收盘 16:00）的北京时间时刻。"""
+    cands = []
+    for off in range(0, 45):
+        day = (t + timedelta(days=off)).date()
+        if not _is_open_day(days, day.strftime("%Y%m%d")):
+            continue
+        for hhmm in (MORNING_WINDOW_START, WINDOW_START):
+            tg = t.replace(hour=int(hhmm[:2]), minute=int(hhmm[3:5]), second=0, microsecond=0) \
+                 .replace(year=day.year, month=day.month, day=day.day)
+            if tg > t:
+                cands.append(tg)
+        if cands:
+            return min(cands)
+    return t + timedelta(seconds=3600)
+
+
 def seconds_until_window(now: Optional[datetime] = None) -> int:
-    """距离下一个刷新窗口（北京时间 16:00）的秒数；窗口内返回 0。"""
+    """距离下一个刷新时刻（早间 09:05 或收盘 16:00）的秒数；窗口内返回 0。"""
     t = _now_bj(now)
-    if in_window(t):
+    if in_window(t) or in_morning_window(t):
         return 0
-    hh, mm = int(WINDOW_START[:2]), int(WINDOW_START[3:5])
-    target = t.replace(hour=hh, minute=mm, second=0, microsecond=0)
-    if target <= t:
-        target = target + timedelta(days=1)
-    # 跳过非交易日，直接等到下一个交易日 16:00
-    for _ in range(40):
-        cache = _load(SHARES_PATH, {"shares": {}})
-        cal = _trade_days(cache)
-        ds = target.strftime("%Y%m%d")
-        if (ds in cal) if cal else (target.weekday() < 5):
-            break
-        target = target + timedelta(days=1)
+    cache = _load(SHARES_PATH, {"shares": {}})
+    days = sorted(_trade_days(cache))
+    # 有缺口时优先安排深夜探测窗口（02:10）：探测到已发布则早间窗口自动跳过
+    if trading_day_gap(cache, t):
+        ph = t.replace(hour=int(GAP_PROBE_START[:2]), minute=int(GAP_PROBE_START[3:5]),
+                       second=0, microsecond=0)
+        if ph <= t:
+            ph = ph + timedelta(days=1)
+        # 探测窗口比下一个常规窗口更近才用
+        regular = _next_regular_window(t, days)
+        if ph < regular:
+            return max(1, int((ph - t).total_seconds()))
+    target = _next_regular_window(t, days)
     return max(1, int((target - t).total_seconds()))
 
 
@@ -770,7 +835,9 @@ def refresh(force: bool = False) -> Optional[Dict[str, Any]]:
         _save(SHARES_PATH, cache)
     # 用「沪深齐备日」而非 max(shares)：后者由沪市推进，会让滞后的深市永远补不上
     have = _covered_date(cache)
-    if not force and not in_window():
+    morning = in_morning_window()
+    probe = in_gap_probe_window()
+    if not force and not (in_window() or morning or probe):
         return None
     if not force:
         # 数据日幂等：已有数据已覆盖「应有数据日」才跳过
@@ -778,7 +845,8 @@ def refresh(force: bool = False) -> Optional[Dict[str, Any]]:
             return None
         # 数据还没发布（have 落后）时节流重试，避免窗口内反复打源
         last_attempt = _load_meta().get("last_attempt", 0) or 0
-        if time.time() - last_attempt < ATTEMPT_GAP:
+        gap = ATTEMPT_GAP if in_window() else 600   # 早间/探测窗口只补一次，10 分钟内不重复
+        if time.time() - last_attempt < gap:
             return None
     n = _fetch_shares_incremental(cache)
     _save(SHARES_PATH, cache)
@@ -1166,8 +1234,13 @@ def status() -> Dict[str, Any]:
         "targets": len(TARGETS),
         "base23": len(BASE23),
         "last_refresh": meta.get("last_refresh", 0),
-        "schedule": "交易日收盘后 16:00~16:59 自动刷新（北京时间）· 按应有数据日幂等 · 窗口内最多补抓 2 次",
+        "schedule": ("交易日收盘后 16:00~16:59 自动刷新 + 次日上午 09:05~09:35 补前一日齐备日缺口"
+                     "（有缺口时深夜 02:10~02:50 提前探测）"
+                     "（北京时间）· 按应有数据日幂等 · 收盘窗口最多补抓 2 次"),
         "window": WINDOW_START + "~" + WINDOW_END,
+        "morning_window": MORNING_WINDOW_START + "~" + MORNING_WINDOW_END,
+        "gap_probe_window": GAP_PROBE_START + "~" + GAP_PROBE_END,
+        "gap_days": trading_day_gap(cache),
         "fallback": list(FALLBACK_TIMES),
         "in_window": in_window(),
         "publish_lag": "T+1：深市份额次日发布，故沪深齐备日通常比沪市最新日晚一个交易日",

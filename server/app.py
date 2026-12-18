@@ -247,30 +247,38 @@ def startup():
             time.sleep(3600)
 
     def _national_team_loop():
-        """国家队 ETF 申赎追踪守卫：仅在交易日收盘后 16:00~16:59 刷新。
+        """国家队 ETF 申赎追踪守卫：收盘 16:00~16:59 + 深夜缺口探测 02:10~02:50 + 早间 09:05~09:35。
 
-        启动后不再每 10 分钟空转，而是休眠到下一个交易日 16:00；窗口内
-        每 30 分钟检查一次（refresh 内部 25 分钟节流），最多补抓 2 次。
-        refresh 按「应有数据日」幂等，已是最新则直接跳过，不打上游。
+        深交所日频份额 T+1 上午才发布，16:00 窗口只拿到沪市、深市要等次日；
+        原来的 16:00 窗口按「沪深齐备日」幂等，深市没发布就永远卡在前一天，
+        次日又没有早间窗口补数（2026-12-17/18 观测到数据停在 12-16）。
+        现在三段时间：
+          · 收盘 16:00~16:59（仅交易日）：每 30 分钟查一次，最多 2 次（沪市当晚可得）
+          · 深夜 02:10~02:50（仅缓存有缺口时）：上游已发布就立刻补齐，不等 09:05
+          · 早间 09:05~09:35（仅交易日）：兜底补一次前一日缺口
+        refresh 按「应有数据日」幂等，已齐备直接跳过，不打上游。
         """
         time.sleep(5)
         while True:
             try:
                 import national_team as _nt
-                if _nt.in_window():
-                    if _nt.is_trading_day():
-                        try:
-                            import bullbear as _bb
-                            rr = _bb.run_once()
-                            print(f"[bullbear] 收盘后巡检：{rr.get('result')} · {rr.get('message')}")
-                        except Exception as _e:
-                            print(f"[bullbear] 收盘后巡检异常：{type(_e).__name__}: {_e}")
+                morning = _nt.in_morning_window()
+                probe = _nt.in_gap_probe_window()
+                if _nt.in_window() or morning or probe:
+                    if probe or _nt.is_trading_day():
+                        if not (morning or probe):
+                            try:
+                                import bullbear as _bb
+                                rr = _bb.run_once()
+                                print(f"[bullbear] 收盘后巡检：{rr.get('result')} · {rr.get('message')}")
+                            except Exception as _e:
+                                print(f"[bullbear] 收盘后巡检异常：{type(_e).__name__}: {_e}")
                         rec = _nt.refresh()
                         if rec:
                             print(f"[national_team] 已刷新：份额日期至 {rec['last_date']}，"
                                   f"沪深齐备至 {rec.get('covered_date') or rec['last_date']}"
                                   f"（+{rec['shares_added']} 格）")
-                    time.sleep(1800)       # 窗口内最多再看一次（16:00 / 16:30）
+                    time.sleep(1800 if _nt.in_window() else 600)
                 else:
                     time.sleep(_nt.seconds_until_window())
             except Exception as e:
