@@ -36,7 +36,7 @@ jobs:
             artifact_paths: |
               NiuCap-Setup-*.exe
               NiuCap-Windows-portable-*.7z
-          - os: macos-14
+          - os: macos-26
             name: macos
             artifact_name: NiuCap-macos
             artifact_paths: NiuCap-macOS-*.dmg
@@ -104,6 +104,8 @@ jobs:
           Remove-Item -Recurse -Force $env:TICK_DATA_DIR -ErrorAction SilentlyContinue
           New-Item -ItemType Directory -Force -Path $env:TICK_DATA_DIR | Out-Null
           $exe = Join-Path (Get-Location) "dist\NiuCap\NiuCap.exe"
+          $outLog = Join-Path $env:TICK_DATA_DIR "desktop.log"
+          $code = 0
           $p = Start-Process -FilePath $exe -ArgumentList "--server-only","--port","8899" -PassThru
           try {
             $health = ""
@@ -117,17 +119,30 @@ jobs:
             $root = (& curl.exe -s -o NUL -w "%{http_code}" --max-time 5 --noproxy "*" "http://127.0.0.1:8899/" 2>$null)
             if ($root -ne "200") { throw "root check failed: $root" }
             Write-Host "SMOKE_OK health=$health root=$root"
-            $outLog = Join-Path $env:TICK_DATA_DIR "desktop.log"
-            if (Test-Path $outLog) {
-              Write-Host "--- desktop.log tail ---"
-              Get-Content $outLog -Tail 15
-              if (Select-String -Path $outLog -Pattern "health-check\] 加载失败|ModuleNotFoundError|Traceback" -Quiet) {
-                throw "desktop.log contains startup failure"
+
+            # 等 health_check 模块自驱日志落盘（验证 scripts 打包与导入路径）
+            $text = ""
+            for ($i = 0; $i -lt 40; $i++) {
+              if (Test-Path $outLog) {
+                $fs = [System.IO.File]::Open($outLog, 'Open', 'Read', 'ReadWrite')
+                try { $sr = New-Object System.IO.StreamReader($fs); $text = $sr.ReadToEnd(); $sr.Close() } finally { $fs.Close() }
+                if ($text -match "health-check") { break }
               }
+              Start-Sleep -Milliseconds 250
             }
+            Write-Host "--- desktop.log ---"
+            Write-Host $text
+            if ($text -notmatch "health-check\] 自驱动已启动") { throw "health_check module did not start" }
+            if ($text -match "加载失败|ModuleNotFoundError|Traceback") { throw "startup log contains failure" }
+            Write-Host "SMOKE_CHECK_OK"
+          } catch {
+            Write-Host "SMOKE_FAIL: $($_.Exception.Message)"
+            if (Test-Path $outLog) { try { Write-Host "--- desktop.log (on failure) ---"; Get-Content $outLog -Tail 30 } catch {} }
+            $code = 1
           } finally {
             if ($p -and -not $p.HasExited) { Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue }
           }
+          exit $code
 
       - name: Smoke test (Linux/macOS)
         if: matrix.name != 'windows'
@@ -152,12 +167,23 @@ jobs:
           root=$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 --noproxy '*' http://127.0.0.1:8899/)
           if [ "$root" != "200" ]; then echo "root failed: $root"; cat "$OUT"; exit 1; fi
           echo "SMOKE_OK health=$health root=$root"
+
+          LOGS=("$OUT")
+          [ -f "$TICK_DATA_DIR/desktop.log" ] && LOGS+=("$TICK_DATA_DIR/desktop.log")
+          for i in $(seq 1 40); do
+            if grep -q "health-check\] 自驱动已启动" "${LOGS[@]}" 2>/dev/null; then break; fi
+            sleep 0.25
+          done
           echo "--- app log tail ---"
-          tail -15 "$OUT" || true
-          if [ -f "$TICK_DATA_DIR/desktop.log" ]; then echo "--- desktop.log tail ---"; tail -15 "$TICK_DATA_DIR/desktop.log"; fi
-          if grep -qE "health-check\] 加载失败|ModuleNotFoundError|Traceback" "$OUT" "$TICK_DATA_DIR/desktop.log" 2>/dev/null; then
+          tail -20 "$OUT" || true
+          if [ -f "$TICK_DATA_DIR/desktop.log" ]; then echo "--- desktop.log tail ---"; tail -20 "$TICK_DATA_DIR/desktop.log"; fi
+          if ! grep -q "health-check\] 自驱动已启动" "${LOGS[@]}" 2>/dev/null; then
+            echo "health_check module did not start"; exit 1
+          fi
+          if grep -qE "加载失败|ModuleNotFoundError|Traceback" "${LOGS[@]}" 2>/dev/null; then
             echo "startup log contains failure"; exit 1
           fi
+          echo "SMOKE_CHECK_OK"
 
       - name: Build Windows installer
         if: matrix.name == 'windows'

@@ -133,7 +133,7 @@ for needle in ["CreateInputDirPage", "StringChangeEx", "{userappdata}", "config.
                "MB_DEFBUTTON2", "OutputBaseFilename=NiuCap-Setup-{#MyAppVersion}"]:
     assert needle in iss, needle
 wf = open(os.path.join(ROOT, ".github/workflows/build-desktop.yml"), encoding="utf-8").read()
-for needle in ["--server-only", "windows-2022", "macos-14", "ubuntu-22.04",
+for needle in ["--server-only", "windows-2022", "macos-26", "ubuntu-22.04",
                "timeout-minutes", "concurrency", "requirements-lock.txt",
                "if-no-files-found: error", "SHA256SUMS.txt", "NiuCap-Windows-portable-",
                "DMyAppVersion", "actions/checkout@"]:
