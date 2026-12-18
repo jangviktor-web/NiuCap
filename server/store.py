@@ -38,7 +38,8 @@ from typing import Any, Dict, List, Optional, Tuple
 
 _HERE = os.path.dirname(os.path.abspath(__file__))
 _ROOT = os.path.dirname(_HERE)
-DATA_DIR = os.path.join(_ROOT, "data")
+# 桌面版由启动器设 TICK_DATA_DIR 指向用户可写位置；源码态回退到项目 data/
+DATA_DIR = os.environ.get("TICK_DATA_DIR") or os.path.join(_ROOT, "data")
 DB_PATH = os.environ.get("TICK_DB_PATH") or os.path.join(DATA_DIR, "tick.db")
 
 _local = threading.local()
