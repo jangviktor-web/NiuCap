@@ -3,16 +3,45 @@
 
 用法：pyinstaller NiuCap.spec --noconfirm
 产物：dist/NiuCap/（onedir，方便签名与 Inno Setup 封装）
+
+构建前由 scripts/gen_build_version.py 生成 build/version.txt 与 build/version_info.txt，
+版本号来自 CI 注入（tag / workflow_dispatch 输入 / 0.0.0-dev+短SHA）。
 """
+import os
+
+_ROOT = os.path.abspath(globals().get("SPECPATH") or os.path.dirname(SPEC))
+
 # 前端单页应用随包携带；web/ 在冻结态由 sys._MEIPASS 定位
-datas = [("web", "web")]
+datas = [
+    ("web", "web"),
+    # app.py / scheduler.py 会 import scripts/ 下的这两个模块（在函数内动态导入），
+    # 按数据文件带到 _MEIPASS/scripts，运行期由 server 代码把该目录加入 sys.path
+    ("scripts/health_check.py", "scripts"),
+    ("scripts/sync_bars.py", "scripts"),
+]
+
+# 运行时版本信息（供更新检查对比）；仅在构建生成后存在
+_VERSION_TXT = os.path.join(_ROOT, "build", "version.txt")
+if os.path.exists(_VERSION_TXT):
+    datas.append((_VERSION_TXT, "."))
 
 # 这些依赖在源码里按可用性降级导入，静态分析抓不到，显式列出。
 # 打包机上若没装，PyInstaller 只警告不失败，桌面版自动降级到腾讯源。
 hiddenimports = [
     "eltdx", "quantalib", "pytdx",
-    "pymysql", "uvicorn", "fastapi",
+    "uvicorn", "fastapi",
     "webview",                      # 内嵌窗口，动态选择平台后端
+]
+
+# 桌面包瘦身：排除用不到的标准库与云数据库驱动（冒烟测试兜底验证不影响运行）。
+# pymysql 仅 TICK_DB_HOST 云数据库模式使用，桌面默认 SQLite 不需要；
+# 若桌面用户需要连云数据库，可从源码运行或另行安装。
+excludes = [
+    "tkinter", "_tkinter", "tcl", "tk",
+    "test", "unittest", "pydoc", "pydoc_data",
+    "lib2to3", "ensurepip", "idlelib", "turtledemo", "turtle",
+    "venv", "distutils", "setuptools", "pip", "wheel",
+    "pymysql",
 ]
 
 a = Analysis(
@@ -23,11 +52,13 @@ a = Analysis(
     hiddenimports=hiddenimports,
     hookspath=[],
     runtime_hooks=[],
-    excludes=[],                # 保留标准库全量，避免动态 import 漏收
+    excludes=excludes,
     noarchive=False,
 )
 
 pyz = PYZ(a.pure)
+
+_VERSION_INFO = os.path.join(_ROOT, "build", "version_info.txt")
 
 exe = EXE(
     pyz,
@@ -38,12 +69,13 @@ exe = EXE(
     debug=False,
     bootloader_ignore_signals=False,
     strip=False,
-    upx=True,
+    upx=False,                  # 关 UPX：避免杀毒误报/SmartScreen，Inno 已 lzma2 压缩
     console=False,              # 无黑框；日志写数据目录
     disable_windowed_traceback=False,
     argv_emulation=False,
     target_arch=None,
     icon="docs/logo.ico",       # 与 README 同款图标
+    version=_VERSION_INFO if os.path.exists(_VERSION_INFO) else None,
     codesign_identity=None,
     entitlements_file=None,
 )
@@ -53,7 +85,7 @@ coll = COLLECT(
     a.binaries,
     a.datas,
     strip=False,
-    upx=True,
+    upx=False,
     upx_exclude=[],
     name="NiuCap",
 )

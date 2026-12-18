@@ -451,8 +451,10 @@ def _health_loop():
     """
     try:
         import os as _os, sys as _sys, time as _t
-        _scripts = _os.path.join(_os.path.dirname(_os.path.dirname(
-            _os.path.abspath(__file__))), "scripts")
+        # 源码态 <root>/server/app.py；冻结态 scripts 作为数据文件落在 _MEIPASS/scripts
+        _root = getattr(_sys, "_MEIPASS", None) or _os.path.dirname(
+            _os.path.dirname(_os.path.abspath(__file__)))
+        _scripts = _os.path.join(_root, "scripts")
         if _scripts not in _sys.path:
             _sys.path.insert(0, _scripts)
         import health_check as _hc
@@ -4890,7 +4892,9 @@ def api_admin_bars_sync(request: Request, payload: Dict[str, Any] = Body(default
         _SYNC_STATE.update(running=True, started=time.time(), scope=scope,
                            done=0, total=0, error="", note="")
         try:
-            sys.path.insert(0, os.path.join(os.path.dirname(HERE), "scripts"))
+            _scripts_dir = os.path.join(getattr(sys, "_MEIPASS", None) or os.path.dirname(HERE), "scripts")
+            if _scripts_dir not in sys.path:
+                sys.path.insert(0, _scripts_dir)
             import sync_bars as sb
             codes = sb.pick_codes(scope, "")
             # 同步守门三重判断：盘中全量/当日已跑/库已最新 都在这里拦下，

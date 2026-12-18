@@ -1,15 +1,13 @@
 #!/usr/bin/env python3
 """NiuCap 桌面启动器 —— PyInstaller 入口。
 
-把 Web 服务包装成"双击即用"的桌面程序：
-  1. 读 exe 同目录 config.json 的 data_dir，设 TICK_DATA_DIR（SQLite 等落用户可写位置）
-  2. 选一个空闲端口，起 uvicorn（仅绑 127.0.0.1）
-  3. 用系统内嵌 WebView 开原生窗口直接显示面板（不打开外部浏览器）
-  4. 关窗即停服务；单实例锁避免重复启动
+用法：
+  python desktop_entry.py                 桌面窗口模式（pywebview 内嵌 WebView）
+  python desktop_entry.py --server-only   纯后端 HTTP 模式（不开窗口、不 import pywebview）
+  --port N                                指定端口，默认 8899（被占用时系统分配空闲端口）
 
-pywebview 用各平台系统自带的 WebView：Windows=Edge WebView2 / macOS=WKWebView / Linux=WebKitGTK。
-前端资源与后端同进程，窗口关闭即退出，不依赖外部浏览器。
-源码态也能直接跑：python desktop_entry.py。
+数据目录优先级：TICK_DATA_DIR 环境变量 > %APPDATA%\\NiuCap\\config.json >
+exe 同目录 config.json（兼容旧版安装器）> 平台默认目录。
 """
 import json
 import os
@@ -17,9 +15,13 @@ import socket
 import sys
 import threading
 import time
+import webbrowser
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 DEFAULT_PORT = 8899
+UPDATE_API = "https://api.github.com/repos/jangviktor-web/NiuCap/releases/latest"
+MUTEX_NAME = "NiuCap.SingleInstance.Mutex"
+_win_mutex_handle = None
 
 
 def resource_root() -> str:
@@ -28,30 +30,79 @@ def resource_root() -> str:
 
 
 def config_root() -> str:
-    """config.json 随 exe 放在安装目录，不在 _MEIPASS 里。"""
+    """旧版安装器把 config.json 放在 exe 同目录；保留兼容读取。"""
     return os.path.dirname(os.path.abspath(sys.executable)) if getattr(sys, "frozen", False) else HERE
 
 
-def load_data_dir() -> str:
-    """优先级：环境变量 > config.json > 平台默认目录。"""
-    if os.environ.get("TICK_DATA_DIR"):
-        return os.environ["TICK_DATA_DIR"]
-    cfg = os.path.join(config_root(), "config.json")
-    if os.path.isfile(cfg):
-        try:
-            with open(cfg, "r", encoding="utf-8") as f:
-                d = json.load(f).get("data_dir")
-            if d:
-                return os.path.abspath(os.path.expanduser(d))
-        except (OSError, ValueError):
-            pass
+def user_base_dir() -> str:
+    """各平台用户数据根（Windows 与 Inno Setup 的 {userappdata} 一致）。"""
     if sys.platform == "win32":
-        base = os.environ.get("APPDATA") or os.path.expanduser("~")
-    elif sys.platform == "darwin":
-        base = os.path.join(os.path.expanduser("~"), "Library", "Application Support")
-    else:
-        base = os.environ.get("XDG_DATA_HOME") or os.path.join(os.path.expanduser("~"), ".local", "share")
-    return os.path.join(base, "NiuCap")
+        return os.environ.get("APPDATA") or os.path.expanduser("~")
+    if sys.platform == "darwin":
+        return os.path.join(os.path.expanduser("~"), "Library", "Application Support")
+    return os.environ.get("XDG_DATA_HOME") or os.path.join(os.path.expanduser("~"), ".local", "share")
+
+
+def user_config_dir() -> str:
+    """config.json 所在目录：Windows=%APPDATA%\\NiuCap（新版安装器写入位置）。"""
+    if sys.platform.startswith("linux"):
+        base = os.environ.get("XDG_CONFIG_HOME") or os.path.join(os.path.expanduser("~"), ".config")
+        return os.path.join(base, "NiuCap")
+    return os.path.join(user_base_dir(), "NiuCap")
+
+
+def config_candidates():
+    """按优先级返回 config.json 候选路径。"""
+    return [
+        os.path.join(user_config_dir(), "config.json"),  # 新版安装器写入位置
+        os.path.join(config_root(), "config.json"),      # 旧版安装器：exe 同目录
+    ]
+
+
+def _read_config_data_dir() -> str:
+    for path in config_candidates():
+        if not os.path.isfile(path):
+            continue
+        try:
+            # utf-8-sig 兼容 Windows 安装器写出的 UTF-8 BOM
+            with open(path, "r", encoding="utf-8-sig") as f:
+                d = json.load(f).get("data_dir")
+            if isinstance(d, str) and d.strip():
+                return os.path.abspath(os.path.expanduser(d.strip()))
+        except (OSError, ValueError):
+            continue
+    return ""
+
+
+def default_data_dir() -> str:
+    return os.path.join(user_base_dir(), "NiuCap")
+
+
+def load_data_dir() -> str:
+    """优先级：环境变量 > %APPDATA%\\NiuCap\\config.json > exe 同目录旧 config > 平台默认。"""
+    env = os.environ.get("TICK_DATA_DIR")
+    if env:
+        return os.path.abspath(os.path.expanduser(env))
+    return _read_config_data_dir() or default_data_dir()
+
+
+def parse_args(argv):
+    """返回 (server_only, port)；port 为 None 表示自动选择。"""
+    server_only = os.environ.get("NIUCAP_SERVER_ONLY", "").strip().lower() in ("1", "true", "yes", "on")
+    port = None
+    args = list(argv)
+    i = 0
+    while i < len(args):
+        a = args[i]
+        if a == "--server-only":
+            server_only = True
+        elif a == "--port" and i + 1 < len(args):
+            port = int(args[i + 1])
+            i += 1
+        elif a.startswith("--port="):
+            port = int(a.split("=", 1)[1])
+        i += 1
+    return server_only, port
 
 
 def free_port(preferred: int = DEFAULT_PORT) -> int:
@@ -65,9 +116,34 @@ def free_port(preferred: int = DEFAULT_PORT) -> int:
             return s.getsockname()[1]
 
 
+def acquire_win_mutex() -> bool:
+    """Windows 命名互斥体：供安装器 AppMutex 识别运行中的实例，也防多开。"""
+    global _win_mutex_handle
+    if sys.platform != "win32":
+        return True
+    try:
+        import ctypes
+        from ctypes import wintypes
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        kernel32.CreateMutexW.restype = wintypes.HANDLE
+        kernel32.CreateMutexW.argtypes = (wintypes.LPVOID, wintypes.BOOL, wintypes.LPCWSTR)
+        h = kernel32.CreateMutexW(None, False, MUTEX_NAME)
+        if not h:
+            return True  # 创建失败不阻塞启动，文件锁兜底
+        if ctypes.get_last_error() == 183:  # ERROR_ALREADY_EXISTS
+            return False
+        _win_mutex_handle = h
+        return True
+    except Exception:
+        return True
+
+
 def single_instance_lock():
-    """进程级文件锁：第二实例启动时直接退出，避免抢端口。"""
+    """文件锁 + Windows 命名互斥体：第二实例直接退出，避免抢端口。"""
     import atexit
+    if not acquire_win_mutex():
+        print("[桌面] 已有实例在运行，退出。", flush=True)
+        sys.exit(0)
     lock_path = os.path.join(load_data_dir(), ".niucap.lock")
     os.makedirs(os.path.dirname(lock_path), exist_ok=True)
     try:
@@ -80,7 +156,7 @@ def single_instance_lock():
             f = open(lock_path, "w")
             fcntl.flock(f.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
     except OSError:
-        print("[桌面] 已有实例在运行，退出。")
+        print("[桌面] 已有实例在运行，退出。", flush=True)
         sys.exit(0)
     atexit.register(lambda: f.close())
     return f
@@ -101,21 +177,114 @@ def wait_ready(port: int, timeout: float = 30.0) -> bool:
     return False
 
 
+def current_version() -> str:
+    """构建时注入的版本（version.txt 随包），源码态回退环境变量/开发标记。"""
+    env = (os.environ.get("NIUCAP_VERSION") or "").strip()
+    if env:
+        return env
+    try:
+        with open(os.path.join(resource_root(), "version.txt"), "r", encoding="utf-8") as f:
+            v = f.read().strip()
+        if v:
+            return v
+    except OSError:
+        pass
+    return "0.0.0-dev"
+
+
+def _version_key(v: str):
+    core = v.strip().lstrip("vV").split("+", 1)[0].split("-", 1)[0]
+    parts = []
+    for p in core.split(".")[:3]:
+        digits = "".join(ch for ch in p if ch.isdigit())
+        parts.append(int(digits) if digits else 0)
+    while len(parts) < 3:
+        parts.append(0)
+    return tuple(parts)
+
+
+class DesktopApi:
+    """暴露给页面的桥接：仅用于更新提示里的外部下载链接。"""
+
+    def open_external(self, url):
+        if isinstance(url, str) and url.startswith(("http://", "https://")):
+            try:
+                webbrowser.open(url)
+                return True
+            except Exception:
+                return False
+        return False
+
+
+def _release_latest(timeout=3.0):
+    import urllib.request
+    req = urllib.request.Request(
+        UPDATE_API,
+        headers={"User-Agent": "NiuCap-Desktop", "Accept": "application/vnd.github+json"},
+    )
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        data = json.loads(r.read().decode("utf-8", "replace"))
+    tag = (data.get("tag_name") or "").strip()
+    url = (data.get("html_url") or "").strip()
+    if tag and url:
+        return tag, url
+    return None
+
+
+def _update_worker(window):
+    """窗口启动后的后台检查：超时 3s，失败静默，不阻塞启动。"""
+    try:
+        rel = _release_latest(timeout=3.0)
+        if not rel:
+            return
+        tag, release_url = rel
+        if _version_key(tag) <= _version_key(current_version()):
+            return
+        for _ in range(20):
+            try:
+                if window.evaluate_js("document.readyState === 'complete'"):
+                    break
+            except Exception:
+                pass
+            time.sleep(0.5)
+        js = (
+            "(function(){"
+            "if(document.getElementById('niucap-update-banner'))return;"
+            "var d=document.createElement('div');d.id='niucap-update-banner';"
+            "d.style.cssText='position:fixed;right:16px;bottom:16px;z-index:2147483647;"
+            "background:#1f2937;color:#fff;padding:10px 14px;border-radius:8px;"
+            "font:13px/1.6 sans-serif;box-shadow:0 4px 12px rgba(0,0,0,.3)';"
+            "d.appendChild(document.createTextNode('发现新版本 '));"
+            "var b=document.createElement('b');b.textContent=" + json.dumps(tag) + ";d.appendChild(b);"
+            "d.appendChild(document.createTextNode(' · '));"
+            "var a=document.createElement('a');a.href='#';a.textContent='下载';a.style.color='#93c5fd';"
+            "a.addEventListener('click',function(e){e.preventDefault();"
+            "var u=" + json.dumps(release_url) + ";"
+            "if(window.pywebview&&window.pywebview.api&&window.pywebview.api.open_external){"
+            "window.pywebview.api.open_external(u);}else{window.open(u,'_blank');}});"
+            "d.appendChild(a);document.body.appendChild(d);"
+            "})()"
+        )
+        window.evaluate_js(js)
+    except Exception:
+        return
+
+
 def main():
+    server_only, port_arg = parse_args(sys.argv[1:])
     data_dir = load_data_dir()
     os.makedirs(data_dir, exist_ok=True)
     os.environ["TICK_DATA_DIR"] = data_dir
     os.environ.setdefault("TICK_AUTH_REQ_SCREEN", "0")  # 桌面本机自用，默认免登录
 
     # ponytail: 冻结态 console=False 时 stdout/stderr 是 None，uvicorn 的
-    # 默认 formatter 调 .isatty() 会崩（截图里的 AttributeError）。
-    # 在起服务前指向用户数据目录的真实文件，顺带留下排障日志。
+    # 默认 formatter 调 .isatty() 会崩。在起服务前指向数据目录的真实文件。
     if sys.stdout is None or sys.stderr is None:
         log = open(os.path.join(data_dir, "desktop.log"), "a", encoding="utf-8")
         sys.stdout = sys.stderr = log
 
     single_instance_lock()
-    port = free_port()
+    port = port_arg if port_arg is not None else free_port()
     url = f"http://127.0.0.1:{port}"
 
     # 后端模块按裸名导入（app.py 用 `import datasource as ds` 等），
@@ -129,24 +298,31 @@ def main():
     import uvicorn
     from app import app
 
-    print(f"[桌面] 数据目录：{data_dir}")
-    print(f"[桌面] 服务地址：{url}")
+    print(f"[桌面] 数据目录：{data_dir}", flush=True)
+    print(f"[桌面] 监听地址：{url}", flush=True)
 
-    # uvicorn 放后台线程；webview 必须在主线程启动（macOS Cocoa 硬性要求）
     config = uvicorn.Config(app, host="127.0.0.1", port=port,
                             log_level="warning", access_log=False)
     server = uvicorn.Server(config)
-    threading.Thread(target=server.run, daemon=True).start()
 
+    if server_only:
+        # 纯后端模式：主线程常驻起服务，不 import pywebview、不开窗口
+        server.run()
+        return
+
+    # uvicorn 放后台线程；webview 必须在主线程启动（macOS Cocoa 硬性要求）
+    threading.Thread(target=server.run, daemon=True).start()
     wait_ready(port)  # 最多等 30s；超时也开窗，页面会显示连接失败
 
     import webview
     # ponytail: 纯 ASCII 标题，Windows WebView2 传中文 title 会编码错乱
-    webview.create_window("NiuCap", url,
-                          width=1360, height=860, min_size=(980, 640))
-    webview.start()   # 阻塞直到窗口关闭
+    window = webview.create_window(
+        "NiuCap", url, width=1360, height=860, min_size=(980, 640),
+        js_api=DesktopApi(),
+    )
+    webview.start(_update_worker, (window,))  # 阻塞直到窗口关闭
     server.should_exit = True
-    print("[桌面] 已停止。")
+    print("[桌面] 已停止。", flush=True)
 
 
 if __name__ == "__main__":

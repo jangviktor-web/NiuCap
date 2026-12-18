@@ -32,3 +32,7 @@ cloudflared.tgz
 
 # 本地下载测试的编译产物（体积大，绝不入库）
 dist/
+
+# 构建中间产物（PyInstaller build、版本信息生成文件、Inno Setup 输出）
+build/
+Output/

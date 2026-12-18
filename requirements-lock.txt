@@ -1,0 +1,56 @@
+# 精确版本依赖锁（Python 3.11，三平台通用；由 2026-12-18 构建日志锁定）
+# 用法：pip install -r requirements-lock.txt
+# requirements.txt 仍为声明文件，锁文件含传递依赖与构建工具（pyinstaller）
+# 平台专属包用环境标记，pip 在对应平台才会安装
+altgraph==0.17.5
+annotated-doc==0.0.7
+annotated-types==0.8.0
+anyio==4.16.0
+bottle==0.13.5
+certifi==2026.11.20
+cffi==2.1.1
+charset_normalizer==3.5.3
+click==8.5.1
+cryptography==51.0.1
+eltdx==3.3.8
+fastapi==0.168.3
+h11==0.16.0
+idna==3.22
+numpy==2.4.6
+opentelemetry-api==1.46.2
+packaging==26.4
+pandas==3.1.2
+proxy_tools==0.1.0
+pycparser==3.12
+pydantic==2.14.4
+pydantic-core==2.50.5
+pyinstaller==6.22.3
+pyinstaller-hooks-contrib==2026.11
+pymysql==1.2.4
+pytdx==1.72
+python-dateutil==4.0.0
+pywebview==6.2.1
+quantalib==0.8.12
+requests==2.34.2
+six==1.17.0
+starlette==1.10.0
+typing-extensions==4.16.0
+typing-inspection==0.4.5
+tzdata==2026.6
+urllib3==2.8.1
+uvicorn==0.58.0
+
+# macOS 专属（pywebview 的 WKWebView 后端）
+macholib==1.16.4 ; sys_platform == "darwin"
+pyobjc-core==13.1 ; sys_platform == "darwin"
+pyobjc-framework-Cocoa==13.1 ; sys_platform == "darwin"
+pyobjc-framework-Quartz==13.1 ; sys_platform == "darwin"
+pyobjc-framework-UniformTypeIdentifiers==13.1 ; sys_platform == "darwin"
+pyobjc-framework-WebKit==13.1 ; sys_platform == "darwin"
+pyobjc-framework-security==13.1 ; sys_platform == "darwin"
+
+# Windows 专属（pywebview 的 Edge WebView2 后端）
+clr_loader==0.3.1 ; sys_platform == "win32"
+pefile==2024.8.26 ; sys_platform == "win32"
+pythonnet==3.2.1 ; sys_platform == "win32"
+pywin32-ctypes==0.2.3 ; sys_platform == "win32"

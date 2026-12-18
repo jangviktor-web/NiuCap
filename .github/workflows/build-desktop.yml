@@ -4,88 +4,231 @@ on:
   push:
     tags: ['v*']
   workflow_dispatch:
+    inputs:
+      version:
+        description: 'Version (semver). Empty => tag without v, else 0.0.0-dev+<shortSHA>'
+        required: false
+        default: ''
 
 permissions:
   contents: write
+
+# 同一 ref 的新构建取消旧构建
+concurrency:
+  group: build-desktop-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  PYTHON_VERSION: '3.11'
 
 jobs:
   build:
     name: Build ${{ matrix.name }}
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
         include:
-          - os: windows-latest
+          - os: windows-2022
             name: windows
-          - os: macos-latest
+            artifact_name: NiuCap-windows
+            artifact_paths: |
+              NiuCap-Setup-*.exe
+              NiuCap-Windows-portable-*.7z
+          - os: macos-14
             name: macos
-          - os: ubuntu-latest
+            artifact_name: NiuCap-macos
+            artifact_paths: NiuCap-macOS-*.dmg
+          - os: ubuntu-22.04
             name: linux
+            artifact_name: NiuCap-linux
+            artifact_paths: NiuCap-Linux-x64-*.tar.gz
 
     steps:
-      - uses: actions/checkout@v4
-
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
-          python-version: '3.11'
-          cache: pip
+          fetch-depth: 0
 
-      - name: Install dependencies
+      - name: Compute version
+        id: version
+        shell: bash
+        env:
+          INPUT_VERSION: ${{ github.event.inputs.version }}
+        run: |
+          set -euo pipefail
+          if [ "${GITHUB_REF}" = refs/tags/v* ]; then
+            VERSION="${GITHUB_REF_NAME#v}"
+          elif [ -n "${INPUT_VERSION:-}" ]; then
+            VERSION="${INPUT_VERSION}"
+          else
+            VERSION="0.0.0-dev+$(git rev-parse --short=7 HEAD)"
+          fi
+          # 文件名安全版本：+ 等字符替换为 -（Release 资产名规范化风险）
+          FILE_VERSION="$(printf '%s' "$VERSION" | sed 's/[^A-Za-z0-9._-]/-/g')"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "file_version=$FILE_VERSION" >> "$GITHUB_OUTPUT"
+          echo "Version: $VERSION (file: $FILE_VERSION)"
+
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+          cache-dependency-path: requirements-lock.txt
+
+      - name: Install dependencies (lock)
         run: |
           python -m pip install --upgrade pip
-          pip install -r requirements.txt pyinstaller
+          pip install -r requirements-lock.txt
+
+      - name: Generate version metadata
+        run: python scripts/gen_build_version.py "${{ steps.version.outputs.version }}"
 
       - name: PyInstaller build
         run: pyinstaller NiuCap.spec --noconfirm
 
-      # ---- Windows: Inno Setup 打安装包 ----
+      - name: Bundle size report
+        shell: bash
+        run: |
+          echo "--- dist/NiuCap total ---"
+          du -sh dist/NiuCap
+          echo "--- top 15 entries ---"
+          du -sh dist/NiuCap/_internal/* 2>/dev/null | sort -rh | head -15 || true
+
+      - name: Smoke test (Windows)
+        if: matrix.name == 'windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $env:TICK_DATA_DIR = Join-Path $env:RUNNER_TEMP "niucap-smoke-data"
+          Remove-Item -Recurse -Force $env:TICK_DATA_DIR -ErrorAction SilentlyContinue
+          New-Item -ItemType Directory -Force -Path $env:TICK_DATA_DIR | Out-Null
+          $exe = Join-Path (Get-Location) "dist\NiuCap\NiuCap.exe"
+          $p = Start-Process -FilePath $exe -ArgumentList "--server-only","--port","8899" -PassThru
+          try {
+            $health = ""
+            for ($i = 0; $i -lt 120; $i++) {
+              if ($p.HasExited) { throw "NiuCap exited early (code $($p.ExitCode))" }
+              $health = (& curl.exe -s -o NUL -w "%{http_code}" --max-time 2 --noproxy "*" "http://127.0.0.1:8899/api/health" 2>$null)
+              if ($health -eq "200") { break }
+              Start-Sleep -Milliseconds 500
+            }
+            if ($health -ne "200") { throw "health check timeout (last code: $health)" }
+            $root = (& curl.exe -s -o NUL -w "%{http_code}" --max-time 5 --noproxy "*" "http://127.0.0.1:8899/" 2>$null)
+            if ($root -ne "200") { throw "root check failed: $root" }
+            Write-Host "SMOKE_OK health=$health root=$root"
+            $outLog = Join-Path $env:TICK_DATA_DIR "desktop.log"
+            if (Test-Path $outLog) {
+              Write-Host "--- desktop.log tail ---"
+              Get-Content $outLog -Tail 15
+              if (Select-String -Path $outLog -Pattern "health-check\] 加载失败|ModuleNotFoundError|Traceback" -Quiet) {
+                throw "desktop.log contains startup failure"
+              }
+            }
+          } finally {
+            if ($p -and -not $p.HasExited) { Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue }
+          }
+
+      - name: Smoke test (Linux/macOS)
+        if: matrix.name != 'windows'
+        shell: bash
+        run: |
+          set -euo pipefail
+          export TICK_DATA_DIR="$RUNNER_TEMP/niucap-smoke-data"
+          rm -rf "$TICK_DATA_DIR"; mkdir -p "$TICK_DATA_DIR"
+          OUT="$RUNNER_TEMP/niucap-smoke.log"
+          ./dist/NiuCap/NiuCap --server-only --port 8899 >"$OUT" 2>&1 &
+          PID=$!
+          cleanup() { kill "$PID" 2>/dev/null || true; wait "$PID" 2>/dev/null || true; }
+          trap cleanup EXIT
+          health=""
+          for i in $(seq 1 120); do
+            if ! kill -0 "$PID" 2>/dev/null; then echo "process exited early"; cat "$OUT"; exit 1; fi
+            health=$(curl -s -o /dev/null -w '%{http_code}' --max-time 2 --noproxy '*' http://127.0.0.1:8899/api/health || true)
+            if [ "$health" = "200" ]; then break; fi
+            sleep 0.5
+          done
+          if [ "$health" != "200" ]; then echo "health timeout: $health"; cat "$OUT"; exit 1; fi
+          root=$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 --noproxy '*' http://127.0.0.1:8899/)
+          if [ "$root" != "200" ]; then echo "root failed: $root"; cat "$OUT"; exit 1; fi
+          echo "SMOKE_OK health=$health root=$root"
+          echo "--- app log tail ---"
+          tail -15 "$OUT" || true
+          if [ -f "$TICK_DATA_DIR/desktop.log" ]; then echo "--- desktop.log tail ---"; tail -15 "$TICK_DATA_DIR/desktop.log"; fi
+          if grep -qE "health-check\] 加载失败|ModuleNotFoundError|Traceback" "$OUT" "$TICK_DATA_DIR/desktop.log" 2>/dev/null; then
+            echo "startup log contains failure"; exit 1
+          fi
+
       - name: Build Windows installer
         if: matrix.name == 'windows'
-        uses: Minionguyjpro/Inno-Setup-Action@v1.2.2
+        uses: Minionguyjpro/Inno-Setup-Action@b8e8eb5936437c243592fda645c96dfc6488c275 # v1.2.2
         with:
           path: installer.iss
+          options: /DMyAppVersion="${{ steps.version.outputs.version }}"
+
+      - name: Collect Windows artifacts
+        if: matrix.name == 'windows'
+        shell: pwsh
+        run: Copy-Item Output\NiuCap-Setup-*.exe .
 
       - name: Package Windows portable
         if: matrix.name == 'windows'
         shell: pwsh
-        run: Compress-Archive -Path 'dist/NiuCap/*' -DestinationPath 'NiuCap-Windows-portable.zip'
-
-      # ---- macOS: 打 .app 为 dmg（签名/公证后续接入） ----
-      - name: Build macOS dmg
-        if: matrix.name == 'macos'
         run: |
+          $ver = "${{ steps.version.outputs.file_version }}"
+          $7z = "C:\Program Files\7-Zip\7z.exe"
+          if (-not (Test-Path $7z)) { $7z = "7z.exe" }
+          Push-Location dist
+          & $7z a -t7z -mx=9 "..\NiuCap-Windows-portable-$ver.7z" NiuCap
+          Pop-Location
+
+      - name: Package macOS
+        if: matrix.name == 'macos'
+        shell: bash
+        run: |
+          set -euo pipefail
+          VER="${{ steps.version.outputs.file_version }}"
           brew install --quiet create-dmg || true
           create-dmg --volname "NiuCap" --window-size 500 300 --app-drop-link 360 150 \
-            "NiuCap-macOS.dmg" "dist/NiuCap/" || \
-            hdiutil create -volname NiuCap -srcfolder 'dist/NiuCap' -ov -format UDZO 'NiuCap-macOS.dmg'
+            "NiuCap-macOS-${VER}.dmg" "dist/NiuCap/" || \
+            hdiutil create -volname NiuCap -srcfolder 'dist/NiuCap' -ov -format UDZO "NiuCap-macOS-${VER}.dmg"
 
-      # ---- Linux: 打 tar.gz（AppImage 后续接入） ----
       - name: Package Linux
         if: matrix.name == 'linux'
-        run: tar -czf NiuCap-Linux-x64.tar.gz -C dist NiuCap
+        shell: bash
+        run: |
+          set -euo pipefail
+          tar -czf "NiuCap-Linux-x64-${{ steps.version.outputs.file_version }}.tar.gz" -C dist NiuCap
 
-      - name: Upload artifacts
-        uses: actions/upload-artifact@v4
+      - name: Upload artifact
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: NiuCap-${{ matrix.name }}
-          path: |
-            NiuCap-Windows-portable.zip
-            Output/NiuCap-Setup.exe
-            NiuCap-macOS.dmg
-            NiuCap-Linux-x64.tar.gz
+          name: ${{ matrix.artifact_name }}
+          path: ${{ matrix.artifact_paths }}
+          if-no-files-found: error
 
   release:
     name: Publish Release
     needs: build
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-22.04
+    timeout-minutes: 15
     if: startsWith(github.ref, 'refs/tags/v')
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           path: artifacts
           merge-multiple: true
-      - uses: softprops/action-gh-release@v2
+
+      - name: Generate SHA256SUMS.txt
+        run: |
+          cd artifacts
+          sha256sum * > ../SHA256SUMS.txt
+          cd ..
+          cat SHA256SUMS.txt
+
+      - uses: softprops/action-gh-release@da05d552573ad5aba039eaac05058a918a7bf631 # v2.2.2
         with:
-          files: artifacts/*
+          files: |
+            artifacts/*
+            SHA256SUMS.txt
           generate_release_notes: true
