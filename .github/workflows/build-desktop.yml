@@ -190,7 +190,7 @@ jobs:
         uses: Minionguyjpro/Inno-Setup-Action@b8e8eb5936437c243592fda645c96dfc6488c275 # v1.2.2
         with:
           path: installer.iss
-          options: /DMyAppVersion="${{ steps.version.outputs.version }}"
+          options: /DMyAppVersion="${{ steps.version.outputs.version }}" /DMyFileVersion="${{ steps.version.outputs.file_version }}"
 
       - name: Collect Windows artifacts
         if: matrix.name == 'windows'
@@ -207,6 +207,11 @@ jobs:
           Push-Location dist
           & $7z a -t7z -mx=9 "..\NiuCap-Windows-portable-$ver.7z" NiuCap
           Pop-Location
+
+      - name: List Windows artifacts
+        if: matrix.name == 'windows'
+        shell: pwsh
+        run: Get-ChildItem NiuCap-Setup-*.exe, NiuCap-Windows-portable-*.7z | ForEach-Object { "{0}  {1} bytes" -f $_.Name, $_.Length }
 
       - name: Package macOS
         if: matrix.name == 'macos'
