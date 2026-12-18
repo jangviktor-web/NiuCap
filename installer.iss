@@ -1,5 +1,5 @@
-; NiuCap Windows 安装器 —— 由 GitHub Actions 用 Inno Setup 编译
-; 文档: https://jrsoftware.org/isinfo.php
+; NiuCap Windows installer - built by GitHub Actions with Inno Setup 6
+; Docs: https://jrsoftware.org/isinfo.php
 #define MyAppName "NiuCap"
 #define MyAppVersion "1.2.0"
 #define MyAppPublisher "NiuCap"
@@ -13,26 +13,25 @@ AppVersion={#MyAppVersion}
 AppPublisher={#MyAppPublisher}
 DefaultDirName={autopf}\{#MyAppName}
 DefaultGroupName={#MyAppName}
-; 无管理员权限时自动落到用户目录，避免 UAC 阻断
+; lowest privileges: falls back to user dir when no admin rights, avoids UAC
 PrivilegesRequired=lowest
 OutputBaseFilename=NiuCap-Setup
 Compression=lzma2
 SolidCompression=yes
 ArchitecturesInstallIn64BitMode=x64compatible
 WizardStyle=modern
-; 数据目录在用户区，安装本身不需要写 Program Files
 UninstallDisplayIcon={app}\{#MyAppExeName}
 
 [Languages]
-Name: "chinesesimplified"; MessagesFile: "compiler:Languages\ChineseSimplified.isl"
+; ponytail: built-in default language only, avoids missing .isl in CI builds
 Name: "english"; MessagesFile: "compiler:Default.isl"
 
 [Tasks]
-Name: "desktopicon"; Description: "创建桌面快捷方式"; GroupDescription: "附加任务:"
-Name: "startupicon"; Description: "开机自动启动"; GroupDescription: "附加任务:"
+Name: "desktopicon"; Description: "Create desktop shortcut"; GroupDescription: "Additional tasks:"
+Name: "startupicon"; Description: "Start at login"; GroupDescription: "Additional tasks:"
 
 [Files]
-; PyInstaller onedir 产物整目录打进安装包
+; PyInstaller onedir output, packed recursively
 Source: "dist\NiuCap\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
@@ -41,8 +40,7 @@ Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; Tasks: de
 Name: "{userstartup}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; Tasks: startupicon
 
 [Run]
-; 安装完可选立即启动
-Filename: "{app}\{#MyAppExeName}"; Description: "立即运行 NiuCap"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\{#MyAppExeName}"; Description: "Run NiuCap now"; Flags: nowait postinstall skipifsilent
 
 [Code]
 var
@@ -50,11 +48,11 @@ var
 
 procedure InitializeWizard;
 begin
-  { 追加「数据存储位置」选择页，默认 %APPDATA%\NiuCap }
+  { Extra page: data storage location, default %APPDATA%\NiuCap }
   DataDirPage := CreateInputDirPage(wpSelectDir,
-    '选择数据存储位置', '数据库、自选股、虚拟盘等用户数据将保存在这里',
-    '卸载后数据默认保留；请选择非 OneDrive 同步目录，避免 SQLite 被锁。', False, '');
-  DataDirPage.Add('数据目录:');
+    'Data Location', 'Database, watchlists and paper-trading data are stored here',
+    'Data is kept after uninstall. Avoid OneDrive-synced folders to prevent SQLite locks.', False, '');
+  DataDirPage.Add('Data folder:');
   DataDirPage.Values[0] := ExpandConstant('{#MyAppDataDir}');
 end;
 
@@ -64,11 +62,11 @@ var
 begin
   if CurStep = ssPostInstall then
   begin
-    { 把用户选的数据目录写进 config.json，启动器读取后设 TICK_DATA_DIR }
+    { Write chosen data dir to config.json; launcher reads it as TICK_DATA_DIR }
     DataDir := DataDirPage.Values[0];
     ConfigPath := AddBackslash(ExpandConstant('{app}')) + 'config.json';
     if not ForceDirectories(DataDir) then
-      MsgBox('无法创建数据目录：' + DataDir, mbError, MB_OK);
+      MsgBox('Cannot create data folder: ' + DataDir, mbError, MB_OK);
     SaveStringToFile(ConfigPath,
       '{' + #13#10 + '  "data_dir": "' + DataDir + '"' + #13#10 + '}', False);
   end;
@@ -76,14 +74,13 @@ end;
 
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 var
-  DataDir, ConfigPath: string;
+  ConfigPath: string;
 begin
-  { 卸载默认保留数据；用户勾选后删除。此处只处理显式确认的场景 }
+  { Keep data by default: accounts, watchlists, trades, reviews are irreplaceable }
   if CurUninstallStep = usDone then
   begin
     ConfigPath := AddBackslash(ExpandConstant('{app}')) + 'config.json';
     if FileExists(ConfigPath) then
       DeleteFile(ConfigPath);
-    { 数据目录保留：内含账号/自选股/虚拟盘/复盘，删了不可恢复 }
   end;
 end;
