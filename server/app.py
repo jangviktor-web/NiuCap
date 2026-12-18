@@ -459,14 +459,14 @@ def _health_loop():
             _sys.path.insert(0, _scripts)
         import health_check as _hc
     except Exception as e:
-        print(f"[health-check] 加载失败（跳过自驱动）：{e}")
+        print(f"[health-check] 加载失败（跳过自驱动）：{e}", flush=True)
         return
 
     url = _os.environ.get("TICK_SITE_URL") or "http://127.0.0.1:8899/"
     interval = max(1.0, float(_os.environ.get("TICK_HEALTH_INTERVAL", "30"))) * 60
     grace = max(0.0, float(_os.environ.get("TICK_HEALTH_GRACE", "60")))
     print(f"[health-check] 自驱动已启动：探测 {url}，每 {interval/60:g} 分钟一次"
-          + (f"，首跑前宽限 {grace:g}s（等行情缓存预热）" if grace else ""))
+          + (f"，首跑前宽限 {grace:g}s（等行情缓存预热）" if grace else ""), flush=True)
     # ponytail: 首跑前留宽限，避开重启瞬间行情快照尚空的误报（market_count=0）
     if grace:
         _t.sleep(grace)
