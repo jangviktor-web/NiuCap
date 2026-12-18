@@ -39,7 +39,7 @@ from typing import Any, Dict, List, Optional, Tuple
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-DATA_DIR = os.path.join(os.path.dirname(HERE), "data")
+DATA_DIR = os.environ.get("TICK_DATA_DIR") or os.path.join(os.path.dirname(HERE), "data")
 OUT_FILE = os.path.join(DATA_DIR, "global_signals.json")
 
 UA = ("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 "

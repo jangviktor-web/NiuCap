@@ -16,7 +16,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 
 # 数据目录：健康巡检的状态文件与告警日志都落在这里
-_DATA_DIR = os.path.join(os.path.dirname(HERE), "data")
+# 桌面版由启动器设 TICK_DATA_DIR 指向用户可写位置；源码态回退到项目 data/
+_DATA_DIR = os.environ.get("TICK_DATA_DIR") or os.path.join(os.path.dirname(HERE), "data")
 
 
 # ---------------------------------------------------------------------------
@@ -93,7 +94,8 @@ import store
 import windowsim as wsim
 import pandas as pd
 
-WEB_DIR = os.path.join(os.path.dirname(HERE), "web")
+# ponytail: 冻结态资源根是 sys._MEIPASS，源码态仍是项目根；一行兼容两种运行方式
+WEB_DIR = os.path.join(getattr(sys, "_MEIPASS", None) or os.path.dirname(HERE), "web")
 
 app = FastAPI(title="tick-stock-panel", version="1.1.0")
 app.add_middleware(

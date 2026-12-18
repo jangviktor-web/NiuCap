@@ -5,6 +5,10 @@ requests>=2.28
 numpy>=1.24
 pandas>=1.5
 
+# 桌面版：内嵌原生 WebView 窗口（不打开外部浏览器）
+# Windows 走系统 Edge WebView2 Runtime，macOS 走 WKWebView，Linux 走 WebKitGTK
+pywebview>=5.0
+
 # 云数据库模式（设置了 TICK_DB_HOST 时）才用到，SQLite 模式不需要
 pymysql>=1.1.0
 
