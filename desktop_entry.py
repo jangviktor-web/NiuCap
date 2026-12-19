@@ -291,6 +291,13 @@ def _update_worker(window):
 
 def main():
     server_only, port_arg = parse_args(sys.argv[1:])
+    # 桌面端行情走国内公开源直连：若系统环境残留失效代理（如 127.0.0.1:7890），
+    # requests 会继承它，导致腾讯批量行情每批等满 12s 超时、预热一直卡在 loading。
+    # 仅影响当前进程，不改用户系统设置。
+    for _k in ("HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "http_proxy", "https_proxy", "all_proxy"):
+        os.environ.pop(_k, None)
+    os.environ["NO_PROXY"] = "*"
+
     data_dir = load_data_dir()
     os.makedirs(data_dir, exist_ok=True)
     ensure_seed_data(data_dir)
