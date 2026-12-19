@@ -162,7 +162,12 @@ jobs:
           OUT="$RUNNER_TEMP/niucap-smoke.log"
           ./dist/NiuCap/NiuCap --server-only --port 8899 >"$OUT" 2>&1 &
           PID=$!
-          cleanup() { kill "$PID" 2>/dev/null || true; wait "$PID" 2>/dev/null || true; }
+          cleanup() {
+            kill "$PID" 2>/dev/null || true
+            for _ in 1 2 3 4 5 6 7 8 9 10; do kill -0 "$PID" 2>/dev/null || break; sleep 0.3; done
+            kill -9 "$PID" 2>/dev/null || true
+            wait "$PID" 2>/dev/null || true
+          }
           trap cleanup EXIT
           health=""
           for i in $(seq 1 120); do
