@@ -2376,6 +2376,55 @@ def upsert_bars(code: str, bars: List[Dict[str, Any]]) -> int:
     return written
 
 
+def upsert_bars_many(data: Dict[str, List[Dict[str, Any]]]) -> int:
+    """一次事务批量写入多只股票日线，返回写入行数。
+
+    桌面首次启动自动 bootstrap 用：比逐只 upsert_bars（每只一个 commit）快一个量级，
+    避免全市场落库拖到数十分钟。重复同步仍幂等（主键冲突更新）。
+    """
+    if not data:
+        return 0
+    now = time.time()
+    c = _conn()
+    total = 0
+    tail = (" ON DUPLICATE KEY UPDATE open=VALUES(open),close=VALUES(close),"
+            "high=VALUES(high),low=VALUES(low),volume=VALUES(volume),"
+            "amount=VALUES(amount),updated_at=VALUES(updated_at)"
+            ) if IS_MYSQL else (
+            " ON CONFLICT(code,date) DO UPDATE SET open=excluded.open,"
+            "close=excluded.close,high=excluded.high,low=excluded.low,"
+            "volume=excluded.volume,amount=excluded.amount,"
+            "updated_at=excluded.updated_at")
+    try:
+        for code, bars in data.items():
+            rows = []
+            for b in bars or []:
+                d = str(b.get("date") or "")
+                if not d:
+                    continue
+                rows.append((code, d,
+                             _num_or_none(b.get("open")), _num_or_none(b.get("close")),
+                             _num_or_none(b.get("high")), _num_or_none(b.get("low")),
+                             _num_or_none(b.get("volume")), _num_or_none(b.get("amount")),
+                             now))
+            for i in range(0, len(rows), 100):
+                chunk = rows[i:i + 100]
+                ph = ",".join(["(?,?,?,?,?,?,?,?,?)"] * len(chunk))
+                sql = ("INSERT INTO daily_bars"
+                       "(code,date,open,close,high,low,volume,amount,updated_at)"
+                       f" VALUES{ph}") + tail
+                c.execute(sql, [v for row in chunk for v in row])
+                total += len(chunk)
+        c.commit()
+    except Exception:
+        try:
+            c.rollback()
+        except Exception:
+            pass
+        raise
+    return total
+
+
 def _num_or_none(v):
     """转 float，失败或 NaN 返回 None（DB 列允许 NULL）"""
     try:
