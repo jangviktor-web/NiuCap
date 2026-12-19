@@ -142,5 +142,23 @@ lock = open(os.path.join(ROOT, "requirements-lock.txt"), encoding="utf-8").read(
 assert "pyinstaller==6." in lock and "pywebview==" in lock
 assert os.path.isfile(os.path.join(ROOT, "installer", "ChineseSimplified.isl"))
 assert os.path.isfile(os.path.join(ROOT, "scripts", "gen_build_version.py"))
+# 10) 桌面默认管理员模式（仅 desktop_entry 设环境变量，网页版默认不启用）
+assert "NIUCAP_DESKTOP_ADMIN" in src
+assert "ensure_seed_data" in src
+app_src = open(os.path.join(ROOT, "server", "app.py"), encoding="utf-8").read()
+for needle in ["NIUCAP_DESKTOP_ADMIN", "_desktop_admin_mode", "_desktop_admin_user"]:
+    assert needle in app_src, needle
+store_src = open(os.path.join(ROOT, "server", "store.py"), encoding="utf-8").read()
+assert "def get_user_by_username" in store_src
+spec_src = open(os.path.join(ROOT, "NiuCap.spec"), encoding="utf-8").read()
+for needle in ["collect_all", "eltdx._native", "seed/index_pools.json"]:
+    assert needle in spec_src, needle
+ds_src = open(os.path.join(ROOT, "server", "datasource.py"), encoding="utf-8").read()
+for needle in ["TICK_DATA_DIR", "all_a_shares"]:
+    assert needle in ds_src, needle
+seed_pool = json.load(open(os.path.join(ROOT, "seed", "index_pools.json"), encoding="utf-8"))
+assert set(seed_pool) == {"000300", "000905", "000852", "932000"}
+assert sum(len(v["codes"]) for v in seed_pool.values()) == 3800
+print("DESKTOP_ADMIN_AND_SEED_OK")
 print("PACKAGING_CONFIG_OK")
 print("ALL_DESKTOP_SELFCHECKS_PASSED")
