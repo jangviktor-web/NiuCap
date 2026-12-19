@@ -109,9 +109,10 @@ jobs:
           $p = Start-Process -FilePath $exe -ArgumentList "--server-only","--port","8899" -PassThru
           try {
             $health = ""
-            for ($i = 0; $i -lt 120; $i++) {
+            $sw = [System.Diagnostics.Stopwatch]::StartNew()
+            while ($sw.Elapsed.TotalSeconds -lt 60) {
               if ($p.HasExited) { throw "NiuCap exited early (code $($p.ExitCode))" }
-              $health = (& curl.exe -s -o NUL -w "%{http_code}" --max-time 2 --noproxy "*" "http://127.0.0.1:8899/api/health" 2>$null)
+              $health = (& curl.exe -s -o NUL -w "%{http_code}" --max-time 5 --noproxy "*" "http://127.0.0.1:8899/api/health" 2>$null)
               if ($health -eq "200") { break }
               Start-Sleep -Milliseconds 500
             }
@@ -170,9 +171,10 @@ jobs:
           }
           trap cleanup EXIT
           health=""
-          for i in $(seq 1 120); do
+          deadline=$(( $(date +%s) + 60 ))
+          while [ "$(date +%s)" -lt "$deadline" ]; do
             if ! kill -0 "$PID" 2>/dev/null; then echo "process exited early"; cat "$OUT"; exit 1; fi
-            health=$(curl -s -o /dev/null -w '%{http_code}' --max-time 2 --noproxy '*' http://127.0.0.1:8899/api/health || true)
+            health=$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 --noproxy '*' http://127.0.0.1:8899/api/health || true)
             if [ "$health" = "200" ]; then break; fi
             sleep 0.5
           done

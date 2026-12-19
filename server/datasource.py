@@ -757,21 +757,59 @@ def get_intraday_batch(codes, period="5m", count=INTRADAY_DEFAULT_COUNT):
     return out
 
 
-def intraday_source_status():
-    """当前分钟线数据源可用性（供 /api/health 与前端提示用）。"""
+_INTRA_STATUS_CACHE = {"at": 0.0, "val": None, "lock": threading.Lock(), "probing": False}
+
+
+def _unavailable_status() -> Dict[str, Any]:
+    return {"primary": "tencent", "eltdx": False,
+            "note": "eltdx 不可用（未安装或被总开关 TICK_ELTDX=0 关闭），"
+                    "分钟线走腾讯逐只；全市场分钟线扫描不可用"}
+
+
+def _probe_intraday_status() -> None:
+    val: Dict[str, Any]
+    try:
+        _e = _load_eltdx_source()
+        if _e is None:
+            val = _unavailable_status()
+        else:
+            try:
+                ping = _e.ping()
+                val = {"primary": "eltdx", "eltdx": True, "ping": ping,
+                       "version": _e.version(),
+                       "note": "eltdx 可用，支持全市场分钟线批量扫描"}
+            except Exception as ex:
+                val = {"primary": "tencent", "eltdx": False,
+                       "note": f"eltdx 连不上（{type(ex).__name__}），走腾讯逐只"}
+    except Exception:
+        val = _unavailable_status()
+    with _INTRA_STATUS_CACHE["lock"]:
+        _INTRA_STATUS_CACHE["at"] = time.time()
+        _INTRA_STATUS_CACHE["val"] = val
+        _INTRA_STATUS_CACHE["probing"] = False
+
+
+def intraday_source_status(ttl: float = 60.0):
+    """当前分钟线数据源可用性（供 /api/health 与前端提示用）。
+
+    ping 要连 7709 主站，慢网络/受限网络下可能数秒甚至超时；/api/health 又被前端
+    轮询与 CI 冒烟使用，所以改为**后台探测 + 缓存（stale-while-revalidate）**：
+    请求路径永不等网络，首次无缓存时先返回「探测中」，探测完成后的下次请求带真实结果。
+    """
+    now = time.time()
+    with _INTRA_STATUS_CACHE["lock"]:
+        cached = _INTRA_STATUS_CACHE["val"]
+        fresh = cached is not None and (now - _INTRA_STATUS_CACHE["at"]) < ttl
+        if not fresh and not _INTRA_STATUS_CACHE["probing"]:
+            _INTRA_STATUS_CACHE["probing"] = True
+            threading.Thread(target=_probe_intraday_status, daemon=True).start()
+        if cached is not None:
+            return dict(cached)
     _e = _load_eltdx_source()
     if _e is None:
-        return {"primary": "tencent", "eltdx": False,
-                "note": "eltdx 不可用（未安装或被总开关 TICK_ELTDX=0 关闭），"
-                        "分钟线走腾讯逐只；全市场分钟线扫描不可用"}
-    try:
-        ping = _e.ping()
-    except Exception as ex:
-        return {"primary": "tencent", "eltdx": False,
-                "note": f"eltdx 连不上（{type(ex).__name__}），走腾讯逐只"}
-    return {"primary": "eltdx", "eltdx": True, "ping": ping,
-            "version": _e.version(),
-            "note": "eltdx 可用，支持全市场分钟线批量扫描"}
+        return _unavailable_status()
+    return {"primary": "eltdx", "eltdx": True,
+            "note": "eltdx 探测中（后台连接 7709 主站）"}
 
 
 # ---------------------------------------------------------------------------
