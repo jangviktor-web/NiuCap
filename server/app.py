@@ -174,6 +174,9 @@ class MarketCache:
 
 MARKET = MarketCache()
 
+#: 桌面首次日线自动 bootstrap 状态（/api/health 暴露，窗口页完成后自动刷新）
+_BOOTSTRAP_STATE = {"state": "idle", "done": 0, "total": 0}
+
 #: 进程启动时刻，管理页算运行时长用
 _BOOT_TS = time.time()
 
@@ -213,6 +216,59 @@ def _warm_history():
               f"最新 {st.get('as_of') or '—'}")
     except Exception as e:
         print(f"[history] 预热失败（历史类策略首次调用时会再试）：{e}")
+
+
+def _bootstrap_bars_if_needed():
+    """桌面全新安装：本地日线库为空时自动用 eltdx 批量补齐全市场日线。
+
+    市场宽度 / 盘后温度画像 / 连板历史 / 策略回测都依赖 daily_bars；原设计需要
+    用户手动去后台「数据落库 → 开始同步」。桌面版首次启动自动在后台跑一次，
+    同步完成重载历史引擎；网页 / 云端部署（未设 NIUCAP_DESKTOP_ADMIN）不执行。
+    """
+    if not _desktop_admin_mode():
+        return
+    try:
+        import store as _st
+        cov = _st.bars_coverage()
+        if int(cov.get("rows") or 0) > 0:
+            return
+        print("[bootstrap] 本地日线库为空，开始自动同步全市场日线（eltdx 批量）…", flush=True)
+        t0 = time.time()
+        import sources as _src
+        if not _src.eltdx_enabled():
+            print("[bootstrap] eltdx 不可用，跳过自动日线同步（可稍后在后台手动同步）", flush=True)
+            return
+        _ex = _src.eltdx_source
+        codes = _ex.all_a_shares()
+        chunk = 500
+        ok_total = 0
+        rows_total = 0
+        _BOOTSTRAP_STATE.update(state="running", done=0, total=len(codes))
+        for i in range(0, len(codes), chunk):
+            part = codes[i:i + chunk]
+            try:
+                data = _ex.get_bars_batch(part, count=250, adjust="qfq")
+            except Exception as e:
+                print(f"[bootstrap] 分块取数失败（{i}-{i+len(part)}）：{type(e).__name__}: {e}", flush=True)
+                _BOOTSTRAP_STATE["done"] = min(i + chunk, len(codes))
+                continue
+            n = _st.upsert_bars_many(data)
+            ok_total += len(data)
+            rows_total += n
+            _BOOTSTRAP_STATE["done"] = min(i + chunk, len(codes))
+            print(f"[bootstrap] 日线同步 {min(i + chunk, len(codes))}/{len(codes)}："
+                  f"本块 {len(data)} 只 / {n} 行", flush=True)
+        try:
+            import history as _hist
+            _hist.reload_engine()
+        except Exception as _e:
+            print(f"[bootstrap] 历史引擎重载失败：{_e}", flush=True)
+        print(f"[bootstrap] 全市场日线同步完成：{ok_total} 只 / {rows_total} 行 / "
+              f"用时 {time.time()-t0:.1f}s", flush=True)
+        _BOOTSTRAP_STATE["state"] = "done"
+    except Exception as e:
+        _BOOTSTRAP_STATE["state"] = "failed"
+        print(f"[bootstrap] 自动同步日线失败（可在后台手动点开始同步）：{e}", flush=True)
 
 
 @app.on_event("startup")
@@ -443,6 +499,7 @@ def startup():
     threading.Thread(target=_prewarm_strategy_eval, daemon=True).start()
     threading.Thread(target=_warm, daemon=True).start()
     threading.Thread(target=_warm_history, daemon=True).start()
+    threading.Thread(target=_bootstrap_bars_if_needed, daemon=True).start()
 
     # #96 监控中心：检测轮询（独立线程/独立连接；无规则时空转）
     try:
@@ -758,6 +815,7 @@ def health():
         "pools": {"沪深300": "000300", "中证500": "000905",
                   "中证1000": "000852", "中证2000": "932000"},
         "intraday": intraday_src,
+        "bootstrap": dict(_BOOTSTRAP_STATE),
     }
 
 

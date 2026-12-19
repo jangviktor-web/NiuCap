@@ -109,7 +109,9 @@ print("PATH_EDITS_PRESENT_OK")
 src = open(os.path.join(ROOT, "desktop_entry.py"), encoding="utf-8").read()
 assert "--server-only" in src and "server_only" in src
 assert "import webview" in src and "webview.create_window" in src
-assert "webview.start(_update_worker" in src
+assert "webview.start(_post_start" in src
+assert "_bootstrap_watch" in src
+assert "NIUCAP_DESKTOP_ADMIN" in src
 assert "threading.Thread(target=server.run" in src
 assert "sys.stdout is None or sys.stderr is None" in src
 assert "sys.stdout = sys.stderr = log" in src
@@ -155,7 +157,9 @@ for needle in ["NIUCAP_DESKTOP_ADMIN", "_desktop_admin_mode", "_desktop_admin_us
     assert needle in app_src, needle
 store_src = open(os.path.join(ROOT, "server", "store.py"), encoding="utf-8").read()
 assert "def get_user_by_username" in store_src
+assert "def upsert_bars_many" in store_src
 assert "while self.loading" in app_src  # MARKET.ensure 等待预热完成，避免首页拿到空榜
+assert "_bootstrap_bars_if_needed" in app_src and "upsert_bars_many" in app_src
 spec_src = open(os.path.join(ROOT, "NiuCap.spec"), encoding="utf-8").read()
 for needle in ["collect_all", "eltdx._native", "seed/index_pools.json"]:
     assert needle in spec_src, needle

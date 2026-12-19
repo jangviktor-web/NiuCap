@@ -289,6 +289,34 @@ def _update_worker(window):
         return
 
 
+def _bootstrap_watch(window, port):
+    """桌面首次日线同步完成后刷新一次窗口页，让市场温度/宽度等卡片自动出数据。"""
+    import urllib.request
+    deadline = time.time() + 900
+    while time.time() < deadline:
+        try:
+            with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/health", timeout=3) as r:
+                d = json.loads(r.read().decode("utf-8", "replace"))
+            st = (d.get("bootstrap") or {}).get("state")
+            if st == "done":
+                time.sleep(0.5)
+                try:
+                    window.evaluate_js("location.reload()")
+                except Exception:
+                    pass
+                return
+            if st == "failed":
+                return
+        except Exception:
+            pass
+        time.sleep(2)
+
+
+def _post_start(window, port):
+    threading.Thread(target=_bootstrap_watch, args=(window, port), daemon=True).start()
+    _update_worker(window)
+
+
 def main():
     server_only, port_arg = parse_args(sys.argv[1:])
     # 桌面端行情走国内公开源直连：若系统环境残留失效代理（如 127.0.0.1:7890），
@@ -349,7 +377,7 @@ def main():
         "NiuCap", url, width=1360, height=860, min_size=(980, 640),
         js_api=DesktopApi(),
     )
-    webview.start(_update_worker, (window,))  # 阻塞直到窗口关闭
+    webview.start(_post_start, (window, port))  # 阻塞直到窗口关闭
     server.should_exit = True
     print("[桌面] 已停止。", flush=True)
 

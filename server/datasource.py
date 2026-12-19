@@ -37,6 +37,10 @@ _last_call = {}
 _cache_lock = threading.Lock()
 _kline_cache = {}      # key -> (timestamp, data)
 _quote_cache = {}
+# 同批量行情并发请求去重：池预热期间复盘/连板/首页会同时拉同一批 3800 只，
+# 只让首个线程真请求，其余等缓存，避免限速累加把首屏拖到 1~2 分钟。
+_quote_inflight = {}
+_quote_inflight_lock = threading.Lock()
 _intraday_cache = {}   # 分钟线单独一份，TTL 更短
 
 KLINE_TTL = 300        # K线缓存 5 分钟（日线级别足够）
@@ -188,63 +192,83 @@ def quote_tencent(codes, use_cache=True):
     if not codes:
         return {}
     codes = sorted(set(normalize(c) for c in codes))
+    key = None
+    ev = None
+    owner = True
     if use_cache:
         key = ",".join(codes)
         hit = _cache_get(_quote_cache, key, QUOTE_TTL)
         if hit is not None:
             return hit
+        with _quote_inflight_lock:
+            ev = _quote_inflight.get(key)
+            if ev is None:
+                ev = threading.Event()
+                _quote_inflight[key] = ev
+            else:
+                owner = False
+        if not owner:
+            ev.wait(timeout=90)
+            hit = _cache_get(_quote_cache, key, QUOTE_TTL)
+            return hit if hit is not None else {}
 
-    out = {}
-    # 腾讯单次不宜过多，分批
-    for i in range(0, len(codes), 60):
-        chunk = codes[i:i + 60]
-        _throttle("tencent_quote", 0.35)
-        url = "https://qt.gtimg.cn/q=" + ",".join(chunk)
-        try:
-            r = _get(url, encoding="gbk")
-        except Exception:
-            continue
-        for line in r.text.split(";"):
-            line = line.strip()
-            if not line or "=" not in line:
+    try:
+        out = {}
+        # 腾讯单次不宜过多，分批
+        for i in range(0, len(codes), 60):
+            chunk = codes[i:i + 60]
+            _throttle("tencent_quote", 0.35)
+            url = "https://qt.gtimg.cn/q=" + ",".join(chunk)
+            try:
+                r = _get(url, encoding="gbk")
+            except Exception:
                 continue
-            head, _, payload = line.partition("=")
-            payload = payload.strip().strip('"')
-            parts = payload.split("~")
-            if len(parts) < 40:
-                continue
-            code = head.strip().replace("v_", "")
-            price = _f(parts, "price")
-            prev = _f(parts, "prev_close")
-            if price <= 0:
-                continue
-            out[code] = {
-                "code": code,
-                "symbol": bare(code),
-                "name": parts[1].strip(),
-                "price": round(price, 3),
-                "prev_close": round(prev, 3),
-                "open": round(_f(parts, "open"), 3),
-                "high": round(_f(parts, "high"), 3),
-                "low": round(_f(parts, "low"), 3),
-                "change": round(_f(parts, "change"), 3),
-                "change_pct": round(_f(parts, "change_pct"), 2),
-                "volume": round(_f(parts, "volume"), 0),           # 手
-                "amount": round(_f(parts, "amount"), 2),           # 万元
-                "turnover": round(_f(parts, "turnover"), 2),       # 换手率%
-                "pe": round(_f(parts, "pe"), 2),
-                "pb": round(_f(parts, "pb"), 2),
-                "amplitude": round(_f(parts, "amplitude"), 2),
-                "float_cap": round(_f(parts, "float_cap"), 2),     # 亿
-                "total_cap": round(_f(parts, "total_cap"), 2),     # 亿
-                "limit_up": round(_f(parts, "limit_up"), 2),
-                "limit_down": round(_f(parts, "limit_down"), 2),
-                "time": parts[TQ_FIELDS["time"]] if len(parts) > 30 else "",
-                "source": "tencent",
-            }
-    if use_cache and out:
-        _cache_put(_quote_cache, ",".join(codes), out)
-    return out
+            for line in r.text.split(";"):
+                line = line.strip()
+                if not line or "=" not in line:
+                    continue
+                head, _, payload = line.partition("=")
+                payload = payload.strip().strip('"')
+                parts = payload.split("~")
+                if len(parts) < 40:
+                    continue
+                code = head.strip().replace("v_", "")
+                price = _f(parts, "price")
+                prev = _f(parts, "prev_close")
+                if price <= 0:
+                    continue
+                out[code] = {
+                    "code": code,
+                    "symbol": bare(code),
+                    "name": parts[1].strip(),
+                    "price": round(price, 3),
+                    "prev_close": round(prev, 3),
+                    "open": round(_f(parts, "open"), 3),
+                    "high": round(_f(parts, "high"), 3),
+                    "low": round(_f(parts, "low"), 3),
+                    "change": round(_f(parts, "change"), 3),
+                    "change_pct": round(_f(parts, "change_pct"), 2),
+                    "volume": round(_f(parts, "volume"), 0),           # 手
+                    "amount": round(_f(parts, "amount"), 2),           # 万元
+                    "turnover": round(_f(parts, "turnover"), 2),       # 换手率%
+                    "pe": round(_f(parts, "pe"), 2),
+                    "pb": round(_f(parts, "pb"), 2),
+                    "amplitude": round(_f(parts, "amplitude"), 2),
+                    "float_cap": round(_f(parts, "float_cap"), 2),     # 亿
+                    "total_cap": round(_f(parts, "total_cap"), 2),     # 亿
+                    "limit_up": round(_f(parts, "limit_up"), 2),
+                    "limit_down": round(_f(parts, "limit_down"), 2),
+                    "time": parts[TQ_FIELDS["time"]] if len(parts) > 30 else "",
+                    "source": "tencent",
+                }
+        if use_cache and out:
+            _cache_put(_quote_cache, key, out)
+        return out
+    finally:
+        if owner and key is not None:
+            with _quote_inflight_lock:
+                _quote_inflight.pop(key, None)
+            ev.set()
 
 
 # ---------------------------------------------------------------------------
