@@ -407,20 +407,24 @@ def startup():
     # 改成按缓存自身状态决定：
     #   · 今天已算过（meta 记着，跨重启有效）→ 不重复烧那 230 秒；
     #   · 缓存为空 / 数据比缓存新 → 补算，不再看落库脸色。
-    try:
-        import strategy_eval as _se
-        import store as _st2
-        if _st2.meta_get(_se.K_PW_OK, "") == datetime.now().date().isoformat():
-            print("[strategy-eval] 启动预热跳过：今天已预热过")
-        else:
-            due = _se.prewarm_due()
-            if due.get("due"):
-                _se.prewarm(why=f"启动补跑（{due.get('reason', '')}）")
+    # 放后台线程：首次预热要跑 230 秒，同步执行会阻塞 uvicorn 监听，
+    # 让客户端打开后迟迟连不上（缺股票池时曾因立即 KeyError 而掩盖了这个问题）。
+    def _prewarm_strategy_eval():
+        try:
+            import strategy_eval as _se
+            import store as _st2
+            if _st2.meta_get(_se.K_PW_OK, "") == datetime.now().date().isoformat():
+                print("[strategy-eval] 启动预热跳过：今天已预热过")
             else:
-                print(f"[strategy-eval] 启动预热跳过：{due.get('reason', '')}")
-    except Exception as e:
-        print(f"[strategy-eval] 启动预热跳过（不影响其他功能）：{e}")
+                due = _se.prewarm_due()
+                if due.get("due"):
+                    _se.prewarm(why=f"启动补跑（{due.get('reason', '')}）")
+                else:
+                    print(f"[strategy-eval] 启动预热跳过：{due.get('reason', '')}")
+        except Exception as e:
+            print(f"[strategy-eval] 启动预热跳过（不影响其他功能）：{e}")
 
+    threading.Thread(target=_prewarm_strategy_eval, daemon=True).start()
     threading.Thread(target=_warm, daemon=True).start()
     threading.Thread(target=_warm_history, daemon=True).start()
 
