@@ -149,12 +149,23 @@ class MarketCache:
             return list(self.rows), self.updated
 
     def ensure(self, max_age=180):
-        """缓存过期则刷新；首次请求同步等待"""
+        """缓存过期则刷新；首次请求同步等待。
+
+        冷启动时预热线程（_warm）可能正在拉全市场：必须等它结束再返回，
+        否则首页首个 /api/rank 会拿到空列表显示「无数据」，且前端不会自动重试。
+        """
         rows, upd = self.get()
         if rows and (time.time() - upd) < max_age:
             return rows
         if not rows:
-            self.refresh()          # 首次同步拉（约 3 秒）
+            if self.loading:
+                deadline = time.time() + 120
+                while self.loading and time.time() < deadline:
+                    time.sleep(0.2)
+                rows, _ = self.get()
+                if rows:
+                    return rows
+            self.refresh()
             rows, _ = self.get()
         elif not self.loading:
             threading.Thread(target=self.refresh, daemon=True).start()
@@ -175,8 +186,13 @@ _SYNC_STATE: Dict[str, Any] = {"running": False, "started": 0.0, "finished": 0.0
 def _warm():
     try:
         MARKET.refresh()
-    except Exception:
-        pass
+        rows, _ = MARKET.get()
+        if rows:
+            print(f"[market] 预热完成：{len(rows)} 只", flush=True)
+        else:
+            print(f"[market] 预热完成但为空：{MARKET._err or '无数据'}", flush=True)
+    except Exception as e:
+        print(f"[market] 预热异常：{e}", flush=True)
 
 
 def _warm_history():

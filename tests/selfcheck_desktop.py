@@ -16,12 +16,13 @@ sys.path.insert(0, ROOT)
 import desktop_entry as de
 
 # 1) 端口选择：首选端口可用时返回首选，占用时返回系统分配端口
-assert de.free_port(8899) == 8899
+TEST_PORT = 17899
+assert de.free_port(TEST_PORT) == TEST_PORT
 s = socket.socket()
-s.bind(("127.0.0.1", 8899))
+s.bind(("127.0.0.1", TEST_PORT))
 try:
-    p = de.free_port(8899)
-    assert p != 8899 and p > 0, p
+    p = de.free_port(TEST_PORT)
+    assert p != TEST_PORT and p > 0, p
 finally:
     s.close()
 
@@ -115,6 +116,7 @@ assert "sys.stdout = sys.stderr = log" in src
 assert "webview.create_window(" in src and '"NiuCap"' in src
 assert "webbrowser.open" in src            # 仅更新提示链接，非自动弹浏览器
 assert "MUTEX_NAME" in src
+assert 'NO_PROXY' in src and 'HTTP_PROXY' in src  # 桌面清代理，防失效代理卡死行情
 assert "print(f\"[桌面] 监听地址" in src or "监听地址" in src
 req = open(os.path.join(ROOT, "requirements.txt"), encoding="utf-8").read()
 assert "pywebview" in req
@@ -130,7 +132,8 @@ iss = open(os.path.join(ROOT, "installer.iss"), encoding="utf-8-sig").read()
 for needle in ["CreateInputDirPage", "StringChangeEx", "{userappdata}", "config.json",
                "PrepareToInstall", "IsWebView2Installed", "CloseApplications=yes",
                "AppMutex=NiuCap.SingleInstance.Mutex", "chinesesimplified",
-               "MB_DEFBUTTON2", "OutputBaseFilename=NiuCap-Setup-{#MyFileVersion}"]:
+               "MB_DEFBUTTON2", "OutputBaseFilename=NiuCap-Setup-{#MyFileVersion}",
+               "IconFilename", "ie4uinit.exe"]:
     assert needle in iss, needle
 wf = open(os.path.join(ROOT, ".github/workflows/build-desktop.yml"), encoding="utf-8").read()
 for needle in ["--server-only", "windows-2022", "macos-26", "ubuntu-22.04",
@@ -152,6 +155,7 @@ for needle in ["NIUCAP_DESKTOP_ADMIN", "_desktop_admin_mode", "_desktop_admin_us
     assert needle in app_src, needle
 store_src = open(os.path.join(ROOT, "server", "store.py"), encoding="utf-8").read()
 assert "def get_user_by_username" in store_src
+assert "while self.loading" in app_src  # MARKET.ensure 等待预热完成，避免首页拿到空榜
 spec_src = open(os.path.join(ROOT, "NiuCap.spec"), encoding="utf-8").read()
 for needle in ["collect_all", "eltdx._native", "seed/index_pools.json"]:
     assert needle in spec_src, needle
