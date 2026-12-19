@@ -1,6 +1,6 @@
 ﻿; NiuCap Windows installer - built by GitHub Actions with Inno Setup 6
 ; Docs: https://jrsoftware.org/isinfo.php
-; 版本由 CI 注入：iscc /DMyAppVersion=x.y.z installer.iss
+; 版本由 CI 注入：iscc /DMyAppVersion=x.y.z desktop\windows\installer.iss
 #ifndef MyAppVersion
   #define MyAppVersion "0.0.0-dev"
 #endif
@@ -25,24 +25,26 @@ DefaultGroupName={#MyAppName}
 ; lowest privileges: falls back to user dir when no admin rights, avoids UAC
 PrivilegesRequired=lowest
 OutputBaseFilename=NiuCap-Setup-{#MyFileVersion}
+; 脚本位于 desktop\windows，输出仍落仓库根 Output\，与 CI 收集路径一致
+OutputDir=..\..\Output
 Compression=lzma2
 SolidCompression=yes
 ArchitecturesInstallIn64BitMode=x64compatible
 WizardStyle=modern
-SetupIconFile=docs\logo.ico
+SetupIconFile=logo.ico
 UninstallDisplayIcon={app}\{#MyAppExeName}
 ; 安装前提示页：数据说明 + eltdx Research-Only 许可提示
-InfoBeforeFile=installer\DESKTOP-NOTICE.txt
+InfoBeforeFile=DESKTOP-NOTICE.txt
 ; 升级时自动关闭正在运行的旧版（Restart Manager），避免文件被占用覆盖失败
 CloseApplications=yes
 ; 与 desktop_entry.py 的 CreateMutexW("NiuCap.SingleInstance.Mutex") 对应
 AppMutex=NiuCap.SingleInstance.Mutex
 
 [Languages]
-; 简体中文语言文件随仓库提交（installer\ChineseSimplified.isl）；缺失时回落英文，构建不失败
-#if FileExists(AddBackslash(SourcePath) + "installer\ChineseSimplified.isl")
+; 简体中文语言文件随仓库提交（desktop\windows\ChineseSimplified.isl）；缺失时回落英文，构建不失败
+#if FileExists(AddBackslash(SourcePath) + "ChineseSimplified.isl")
 Name: "english"; MessagesFile: "compiler:Default.isl"
-Name: "chinesesimplified"; MessagesFile: "installer\ChineseSimplified.isl"
+Name: "chinesesimplified"; MessagesFile: "ChineseSimplified.isl"
 #else
 Name: "english"; MessagesFile: "compiler:Default.isl"
 #endif
@@ -77,7 +79,7 @@ Name: "startupicon"; Description: "{cm:TaskStartup}"; GroupDescription: "{cm:Add
 
 [Files]
 ; PyInstaller onedir output, packed recursively
-Source: "dist\NiuCap\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "..\..\dist\NiuCap\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
 ; 显式指定快捷方式图标来源为 exe（与 exe 内嵌 README logo 图标一致）

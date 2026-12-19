@@ -345,11 +345,13 @@ def _new_conn():
                 return _ConnProxy(_mysql_connect(MYSQL_DB))
             raise
     os.makedirs(os.path.dirname(DB_PATH) or ".", exist_ok=True)
-    raw = sqlite3.connect(DB_PATH, timeout=15.0)
+    # 启动期十几个预热线程 + 首次日线批量事务会争抢同一写锁；15s 内拿不到
+    # 就直接报 database is locked，导致多个模块启动失败。延长到 120s 让写排队。
+    raw = sqlite3.connect(DB_PATH, timeout=120.0)
     raw.row_factory = sqlite3.Row
     raw.execute("PRAGMA journal_mode=WAL")      # 读写并发更稳
     raw.execute("PRAGMA foreign_keys=ON")       # 级联删除生效
-    raw.execute("PRAGMA busy_timeout=15000")
+    raw.execute("PRAGMA busy_timeout=120000")
     return _ConnProxy(raw)
 
 

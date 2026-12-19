@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """桌面打包自检：不依赖 fastapi 等运行时库。
 
-运行：python tests/selfcheck_desktop.py
+运行：python desktop/shared/selfcheck_desktop.py
 """
 import json
 import os
@@ -10,10 +10,26 @@ import subprocess
 import sys
 import tempfile
 
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-sys.path.insert(0, ROOT)
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+SHARED = os.path.join(ROOT, "desktop", "shared")
+WINDOWS = os.path.join(ROOT, "desktop", "windows")
+LINUX = os.path.join(ROOT, "desktop", "linux")
+MACOS = os.path.join(ROOT, "desktop", "macos")
+sys.path.insert(0, SHARED)
+sys.path.insert(1, ROOT)
 
 import desktop_entry as de
+
+# 0) 平台分目录：桌面专用文件不落在仓库根 / 在线应用目录
+for d in (SHARED, WINDOWS, LINUX, MACOS):
+    assert os.path.isdir(d), d
+for old in ("desktop_entry.py", "NiuCap.spec", "installer.iss",
+            os.path.join("docs", "logo.ico"), os.path.join("docs", "logo.icns")):
+    assert not os.path.exists(os.path.join(ROOT, old)), old
+assert os.path.isfile(os.path.join(LINUX, ".gitkeep"))
+assert de.source_root() == ROOT
+assert os.path.isdir(os.path.join(de.source_root(), "server"))
+print("PLATFORM_DIRS_OK")
 
 # 1) 端口选择：首选端口可用时返回首选，占用时返回系统分配端口
 TEST_PORT = 17899
@@ -106,11 +122,12 @@ for f, needles in checks.items():
 print("PATH_EDITS_PRESENT_OK")
 
 # 8) 内嵌窗口 + 纯服务模式 + 崩溃修复
-src = open(os.path.join(ROOT, "desktop_entry.py"), encoding="utf-8").read()
+src = open(os.path.join(SHARED, "desktop_entry.py"), encoding="utf-8").read()
 assert "--server-only" in src and "server_only" in src
 assert "import webview" in src and "webview.create_window" in src
 assert "webview.start(_post_start" in src
-assert "_bootstrap_watch" in src
+assert "BOOT_HTML" in src and "BootApi" in src and "_boot_watch" in src
+assert "html=BOOT_HTML" in src  # 引导页先于主界面加载
 assert "NIUCAP_DESKTOP_ADMIN" in src
 assert "threading.Thread(target=server.run" in src
 assert "sys.stdout is None or sys.stderr is None" in src
@@ -125,30 +142,35 @@ assert "pywebview" in req
 print("LAUNCHER_CONFIG_OK")
 
 # 9) 打包配置关键字段
-spec = open(os.path.join(ROOT, "NiuCap.spec"), encoding="utf-8").read()
-for needle in ['pathex=["server"]', '("web", "web")', "console=False",
-               "upx=False", "excludes", "scripts/health_check.py",
-               "scripts/sync_bars.py", "version=_VERSION_INFO", "pymysql"]:
+spec = open(os.path.join(SHARED, "NiuCap.spec"), encoding="utf-8").read()
+for needle in ['pathex=[_repo("server")]', '(_repo("web"), "web")', "console=False",
+               "upx=False", "excludes", "health_check.py",
+               "sync_bars.py", "version=_VERSION_INFO", "pymysql"]:
     assert needle in spec, needle
-iss = open(os.path.join(ROOT, "installer.iss"), encoding="utf-8-sig").read()
+iss = open(os.path.join(WINDOWS, "installer.iss"), encoding="utf-8-sig").read()
 for needle in ["CreateInputDirPage", "StringChangeEx", "{userappdata}", "config.json",
                "PrepareToInstall", "IsWebView2Installed", "CloseApplications=yes",
                "AppMutex=NiuCap.SingleInstance.Mutex", "chinesesimplified",
                "MB_DEFBUTTON2", "OutputBaseFilename=NiuCap-Setup-{#MyFileVersion}",
-               "IconFilename", "ie4uinit.exe"]:
+               "IconFilename", "ie4uinit.exe", "OutputDir=..\\..\\Output",
+               'Source: "..\\..\\dist\\NiuCap\\*"', "SetupIconFile=logo.ico",
+               "InfoBeforeFile=DESKTOP-NOTICE.txt"]:
     assert needle in iss, needle
-wf = open(os.path.join(ROOT, ".github/workflows/build-desktop.yml"), encoding="utf-8").read()
+wf = open(os.path.join(ROOT, ".github", "workflows", "build-desktop.yml"), encoding="utf-8").read()
 for needle in ["--server-only", "windows-2022", "macos-26", "ubuntu-22.04",
                "timeout-minutes", "concurrency", "requirements-lock.txt",
                "if-no-files-found: error", "SHA256SUMS.txt", "NiuCap-Windows-portable-",
-               "DMyAppVersion", "actions/checkout@"]:
+               "DMyAppVersion", "actions/checkout@", "desktop/shared/gen_build_version.py",
+               "desktop/shared/NiuCap.spec", "desktop/windows/installer.iss",
+               "desktop/macos/logo.icns"]:
     assert needle in wf, needle
 lock = open(os.path.join(ROOT, "requirements-lock.txt"), encoding="utf-8").read()
 assert "pyinstaller==6." in lock and "pywebview==" in lock
-assert os.path.isfile(os.path.join(ROOT, "docs", "logo.icns"))
-assert "BUNDLE(" in spec and "docs/logo.icns" in spec
-assert os.path.isfile(os.path.join(ROOT, "installer", "ChineseSimplified.isl"))
-assert os.path.isfile(os.path.join(ROOT, "scripts", "gen_build_version.py"))
+assert os.path.isfile(os.path.join(MACOS, "logo.icns"))
+assert os.path.isfile(os.path.join(WINDOWS, "logo.ico"))
+assert "BUNDLE(" in spec and "logo.icns" in spec
+assert os.path.isfile(os.path.join(WINDOWS, "ChineseSimplified.isl"))
+assert os.path.isfile(os.path.join(SHARED, "gen_build_version.py"))
 # 10) 桌面默认管理员模式（仅 desktop_entry 设环境变量，网页版默认不启用）
 assert "NIUCAP_DESKTOP_ADMIN" in src
 assert "ensure_seed_data" in src
@@ -160,13 +182,13 @@ assert "def get_user_by_username" in store_src
 assert "def upsert_bars_many" in store_src
 assert "while self.loading" in app_src  # MARKET.ensure 等待预热完成，避免首页拿到空榜
 assert "_bootstrap_bars_if_needed" in app_src and "upsert_bars_many" in app_src
-spec_src = open(os.path.join(ROOT, "NiuCap.spec"), encoding="utf-8").read()
-for needle in ["collect_all", "eltdx._native", "seed/index_pools.json"]:
+spec_src = open(os.path.join(SHARED, "NiuCap.spec"), encoding="utf-8").read()
+for needle in ["collect_all", "eltdx._native", "index_pools.json"]:
     assert needle in spec_src, needle
 ds_src = open(os.path.join(ROOT, "server", "datasource.py"), encoding="utf-8").read()
 for needle in ["TICK_DATA_DIR", "all_a_shares"]:
     assert needle in ds_src, needle
-seed_pool = json.load(open(os.path.join(ROOT, "seed", "index_pools.json"), encoding="utf-8"))
+seed_pool = json.load(open(os.path.join(SHARED, "seed", "index_pools.json"), encoding="utf-8"))
 assert set(seed_pool) == {"000300", "000905", "000852", "932000"}
 assert sum(len(v["codes"]) for v in seed_pool.values()) == 3800
 print("DESKTOP_ADMIN_AND_SEED_OK")

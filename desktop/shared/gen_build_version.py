@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """由 CI 注入的版本生成 PyInstaller 版本资源与运行时 version.txt。
 
-用法：python scripts/gen_build_version.py "1.2.0"（或设环境变量 NIUCAP_VERSION）
+用法：python desktop/shared/gen_build_version.py "1.2.0"（或设环境变量 NIUCAP_VERSION）
 输出：build/version.txt、build/version_info.txt（Windows EXE 版本信息）
 """
 import os
@@ -25,7 +25,7 @@ def main():
     version = (sys.argv[1] if len(sys.argv) > 1 else os.environ.get("NIUCAP_VERSION") or "").strip()
     if not version:
         version = "0.0.0-dev"
-    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
     out = os.path.join(root, "build")
     os.makedirs(out, exist_ok=True)
 

@@ -648,7 +648,8 @@ python server/run.py          # 或 ./deploy.sh（后台常驻 + 可选 Cloudfla
 | macOS | `NiuCap-macOS-<version>.dmg` | 内含 `.app`（当前未签名/未公证，需右键打开） |
 | Linux | `NiuCap-Linux-x64-<version>.tar.gz` | 解压即用（需要系统 WebKitGTK 以显示窗口） |
 
-- 启动器 `desktop_entry.py` 用 pywebview 内嵌系统 WebView 显示面板；`--server-only --port 8899` 可只跑后端 HTTP（CI 冒烟测试用）。
+- 桌面专用文件位于 `desktop/`：`shared/`（启动器、PyInstaller spec、版本生成、自检、种子池）、`windows/`、`macos/`、`linux/`；在线应用代码保持独立。
+- 启动器 `desktop/shared/desktop_entry.py` 用 pywebview 内嵌系统 WebView 显示面板；`--server-only --port 8899` 可只跑后端 HTTP（CI 冒烟测试用）。
 - 版本号单一来源：tag `v*`（去掉 `v`）、`workflow_dispatch` 输入，或非 tag 构建 `0.0.0-dev+<短SHA>`。
 - 数据目录：环境变量 `TICK_DATA_DIR` > `%APPDATA%\NiuCap\config.json` > exe 同目录旧 `config.json` > 平台默认。
 - 桌面版默认 SQLite 本地库（不含 `pymysql` 云数据库驱动，云数据库模式请从源码运行）。

@@ -29,6 +29,11 @@ def resource_root() -> str:
     return getattr(sys, "_MEIPASS", None) or HERE
 
 
+def source_root() -> str:
+    """源码态仓库根：desktop/shared -> 仓库根。"""
+    return os.path.dirname(os.path.dirname(HERE))
+
+
 def config_root() -> str:
     """旧版安装器把 config.json 放在 exe 同目录；保留兼容读取。"""
     return os.path.dirname(os.path.abspath(sys.executable)) if getattr(sys, "frozen", False) else HERE
@@ -201,13 +206,17 @@ def current_version() -> str:
     env = (os.environ.get("NIUCAP_VERSION") or "").strip()
     if env:
         return env
-    try:
-        with open(os.path.join(resource_root(), "version.txt"), "r", encoding="utf-8") as f:
-            v = f.read().strip()
-        if v:
-            return v
-    except OSError:
-        pass
+    candidates = [os.path.join(resource_root(), "version.txt")]
+    if not getattr(sys, "frozen", False):
+        candidates.append(os.path.join(source_root(), "build", "version.txt"))
+    for path in candidates:
+        try:
+            with open(path, "r", encoding="utf-8") as f:
+                v = f.read().strip()
+            if v:
+                return v
+        except OSError:
+            continue
     return "0.0.0-dev"
 
 
@@ -220,19 +229,6 @@ def _version_key(v: str):
     while len(parts) < 3:
         parts.append(0)
     return tuple(parts)
-
-
-class DesktopApi:
-    """暴露给页面的桥接：仅用于更新提示里的外部下载链接。"""
-
-    def open_external(self, url):
-        if isinstance(url, str) and url.startswith(("http://", "https://")):
-            try:
-                webbrowser.open(url)
-                return True
-            except Exception:
-                return False
-        return False
 
 
 def _release_latest(timeout=3.0):
@@ -289,32 +285,118 @@ def _update_worker(window):
         return
 
 
-def _bootstrap_watch(window, port):
-    """桌面首次日线同步完成后刷新一次窗口页，让市场温度/宽度等卡片自动出数据。"""
+def readiness(port: int) -> dict:
+    """轮询后端，返回启动引导页需要的数据就绪状态。"""
     import urllib.request
-    deadline = time.time() + 900
-    while time.time() < deadline:
+    out = {"market": 0, "bootstrap": "idle", "done": 0, "total": 0,
+           "ready": False, "server": False}
+    try:
+        with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/health", timeout=3) as r:
+            d = json.loads(r.read().decode("utf-8", "replace"))
+    except Exception:
+        return out
+    out["server"] = True
+    out["market"] = int(d.get("market_count") or 0)
+    b = d.get("bootstrap") or {}
+    out["bootstrap"] = b.get("state") or "idle"
+    out["done"] = int(b.get("done") or 0)
+    out["total"] = int(b.get("total") or 0)
+    # 行情快照就绪 + 日线同步结束（done/failed/idle）即可进主界面；
+    # failed 不阻塞——用户可在后台手动重试，面板其余功能照常可用。
+    out["ready"] = out["market"] > 0 and out["bootstrap"] != "running"
+    return out
+
+
+class BootApi:
+    """引导页桥接：轮询就绪状态；用户可点跳过直接进主界面。"""
+
+    def __init__(self, window, port):
+        self.window = window
+        self.port = port
+
+    def status(self):
+        return readiness(self.port)
+
+    def enter(self):
+        target = f"http://127.0.0.1:{self.port}"
         try:
-            with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/health", timeout=3) as r:
-                d = json.loads(r.read().decode("utf-8", "replace"))
-            st = (d.get("bootstrap") or {}).get("state")
-            if st == "done":
-                time.sleep(0.5)
-                try:
-                    window.evaluate_js("location.reload()")
-                except Exception:
-                    pass
-                return
-            if st == "failed":
-                return
+            self.window.load_url(target)
         except Exception:
             pass
-        time.sleep(2)
+        return True
+
+    def open_external(self, url):
+        """主界面更新提示的下载链接桥接（沿用 DesktopApi.open_external 语义）。"""
+        if isinstance(url, str) and url.startswith(("http://", "https://")):
+            try:
+                webbrowser.open(url)
+                return True
+            except Exception:
+                return False
+        return False
+
+
+def _boot_watch(window, port):
+    """数据就绪后自动切到主界面；同时后台查更新。"""
+    deadline = time.time() + 600
+    while time.time() < deadline:
+        if readiness(port)["ready"]:
+            window.load_url(f"http://127.0.0.1:{port}")
+            _update_worker(window)
+            return
+        time.sleep(1)
+    # 超时也放行，避免卡在引导页
+    window.load_url(f"http://127.0.0.1:{port}")
 
 
 def _post_start(window, port):
-    threading.Thread(target=_bootstrap_watch, args=(window, port), daemon=True).start()
-    _update_worker(window)
+    threading.Thread(target=_boot_watch, args=(window, port), daemon=True).start()
+
+
+BOOT_HTML = """<!doctype html><html><head><meta charset="utf-8"><style>
+*{box-sizing:border-box}body{margin:0;height:100vh;display:flex;align-items:center;
+justify-content:center;font-family:-apple-system,"Segoe UI","Microsoft YaHei",sans-serif;
+background:linear-gradient(135deg,#f5f8ff,#eef3fb);color:#1f2937}
+.card{width:440px;padding:36px 40px;background:#fff;border-radius:18px;
+box-shadow:0 12px 40px rgba(30,64,120,.10)}
+h1{margin:0 0 6px;font-size:22px}.sub{color:#6b7280;font-size:13px;margin-bottom:26px}
+.step{display:flex;align-items:center;gap:10px;margin:14px 0;font-size:14px}
+.dot{width:10px;height:10px;border-radius:50%;background:#d1d5db;flex:none}
+.dot.on{background:#16a34a}.dot.wait{background:#f59e0b;animation:pulse 1.2s infinite}
+@keyframes pulse{50%{opacity:.4}}
+.bar{height:6px;background:#eef2f7;border-radius:6px;overflow:hidden;margin-top:22px}
+.bar>i{display:block;height:100%;width:0;background:#2563eb;transition:width .3s}
+.msg{margin-top:12px;font-size:12px;color:#6b7280;min-height:18px}
+button{margin-top:22px;padding:9px 18px;border:0;border-radius:9px;background:#eef2f7;
+color:#374151;font-size:13px;cursor:pointer}button:hover{background:#e2e8f0}
+</style></head><body><div class="card">
+<h1>牛来选股面板</h1><div class="sub">正在准备本地数据，请稍候…</div>
+<div class="step"><span class="dot wait" id="d1"></span>启动本地服务</div>
+<div class="step"><span class="dot" id="d2"></span>拉取全市场行情快照（约 25 秒）</div>
+<div class="step"><span class="dot" id="d3"></span>首次运行时同步历史日线（约 2 分钟，仅一次）</div>
+<div class="bar"><i id="bar"></i></div><div class="msg" id="msg">连接本地服务中…</div>
+<button onclick="pywebview.api.enter()">跳过等待，直接进入</button>
+</div><script>
+function setDot(id,cls){document.getElementById(id).className='dot '+cls}
+function tick(){
+  pywebview.api.status().then(function(s){
+    setDot('d1',s.server?'on':'wait');
+    setDot('d2',s.market>0?'on':'wait');
+    setDot('d3',s.bootstrap==='running'?'wait':(s.bootstrap==='idle'?'':'on'));
+    var pct=s.server?10:0;if(s.market>0)pct+=40;
+    if(s.total>0)pct+=Math.round(50*s.done/s.total);else if(s.bootstrap!=='running')pct+=50;
+    document.getElementById('bar').style.width=pct+'%';
+    var m='';
+    if(!s.server)m='连接本地服务中…';
+    else if(s.market===0)m='拉取全市场行情快照…';
+    else if(s.bootstrap==='running')m='同步历史日线 '+s.done+' / '+s.total+' …';
+    else m='数据就绪，正在进入面板…';
+    document.getElementById('msg').textContent=m;
+    if(!s.ready)setTimeout(tick,1200);
+  }).catch(function(){setTimeout(tick,2000)});
+}
+tick();
+</script></body></html>"""
 
 
 def main():
@@ -345,11 +427,13 @@ def main():
     url = f"http://127.0.0.1:{port}"
 
     # 后端模块按裸名导入（app.py 用 `import datasource as ds` 等），
-    # 需把模块所在目录放进 sys.path。源码态在 <root>/server，
+    # 需把模块所在目录放进 sys.path。源码态在 <仓库根>/server，
     # 冻结态 PyInstaller 把 server/*.py 平铺到 _MEIPASS 根。
-    root = resource_root()
-    server_dir = os.path.join(root, "server")
-    sys.path.insert(0, server_dir if os.path.isdir(server_dir) else root)
+    if getattr(sys, "frozen", False):
+        server_dir = resource_root()
+    else:
+        server_dir = os.path.join(source_root(), "server")
+    sys.path.insert(0, server_dir)
     os.chdir(sys.path[0])  # 部分模块用相对路径读内置数据，cwd 对齐模块目录
 
     import uvicorn
@@ -373,10 +457,12 @@ def main():
 
     import webview
     # ponytail: 纯 ASCII 标题，Windows WebView2 传中文 title 会编码错乱
+    boot = BootApi(None, port)
     window = webview.create_window(
-        "NiuCap", url, width=1360, height=860, min_size=(980, 640),
-        js_api=DesktopApi(),
+        "NiuCap", html=BOOT_HTML, width=900, height=560, min_size=(760, 480),
+        js_api=boot,
     )
+    boot.window = window
     webview.start(_post_start, (window, port))  # 阻塞直到窗口关闭
     server.should_exit = True
     print("[桌面] 已停止。", flush=True)
