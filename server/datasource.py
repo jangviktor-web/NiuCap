@@ -9,7 +9,7 @@ import time
 import datetime
 import threading
 import requests
-from typing import Optional
+from typing import Any, Dict, Optional
 
 # 本地 A 股节假日表（休市日 + 调休补班日），见文件内说明
 import holidays as _hl
