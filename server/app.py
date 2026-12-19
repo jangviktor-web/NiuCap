@@ -4104,6 +4104,45 @@ def _token_from_request(request: Request) -> str:
     return tok
 
 
+# ===========================================================================
+# 桌面版默认管理员模式（仅 NIUCAP_DESKTOP_ADMIN=1 时启用）
+#
+# 由 desktop_entry.py 在启动时设置环境变量；网页 / 云端部署不设此变量，
+# 下面全部逻辑保持原样（仍按 Cookie/Bearer 会话校验并返回 401）。
+# 桌面版本机自用：无会话请求自动绑定 admin 账号，免注册/免登录直接管理员模式。
+# ===========================================================================
+
+def _desktop_admin_mode() -> bool:
+    return os.environ.get("NIUCAP_DESKTOP_ADMIN", "").strip().lower() in ("1", "true", "yes", "on")
+
+
+_DESKTOP_ADMIN_CACHE: Optional[Dict[str, Any]] = None
+
+
+def _desktop_admin_user() -> Optional[Dict[str, Any]]:
+    """桌面模式下返回默认 admin 用户（不存在则创建）；非桌面模式返回 None。"""
+    global _DESKTOP_ADMIN_CACHE
+    if not _desktop_admin_mode():
+        return None
+    try:
+        if _DESKTOP_ADMIN_CACHE is None:
+            try:
+                store.register("admin", "123456", "管理员")
+            except ValueError:
+                pass  # 账号已存在（可能已改密码），不覆盖
+            u = store.get_user_by_username("admin")
+            if not u:
+                return None
+            _DESKTOP_ADMIN_CACHE = {
+                "id": int(u["id"]), "username": u["username"],
+                "display": u.get("display") or "管理员",
+                "cash": float(u.get("cash") or 0),
+            }
+        return dict(_DESKTOP_ADMIN_CACHE)
+    except Exception:
+        return None
+
+
 # 2026-12-12 P0：自选 / 监控 / 历史选股与虚拟盘统一登录门控。
 # 放在中间件而不是逐个路由补参数，是因为这三个模块的路由有 20+ 个（含未来新增），
 # 逐个补一定会漏；按前缀一次性拦住，未登录时读写都返回 401。
@@ -4131,6 +4170,8 @@ async def _bind_user(request: Request, call_next):
     u = None
     try:
         u = store.user_by_token(_token_from_request(request))
+        if not u:
+            u = _desktop_admin_user()   # 仅 NIUCAP_DESKTOP_ADMIN=1 时返回 admin
         store.set_current_user(u["id"] if u else None)
     except Exception:
         store.set_current_user(None)
@@ -4156,7 +4197,10 @@ async def _bind_user(request: Request, call_next):
 
 def _current_user(request: Request) -> Optional[Dict[str, Any]]:
     try:
-        return store.user_by_token(_token_from_request(request))
+        u = store.user_by_token(_token_from_request(request))
+        if not u:
+            u = _desktop_admin_user()   # 仅 NIUCAP_DESKTOP_ADMIN=1 时返回 admin
+        return u
     except Exception:
         return None
 
@@ -4222,9 +4266,10 @@ def api_me(request: Request):
 def _admin_names() -> set:
     raw = os.environ.get("TICK_ADMIN_USERS", "").strip()
     names = {x.strip().lower() for x in raw.split(",") if x.strip()}
-    if not names:
+    if not names or _desktop_admin_mode():
         # 未显式配置管理员时，内置默认管理员账号 admin（配合启动时种子），
         # 自建部署开箱即可进后台；显式配置后此默认即失效。
+        # 桌面默认管理员模式（NIUCAP_DESKTOP_ADMIN=1）始终包含 admin。
         names.add("admin")
     return names
 

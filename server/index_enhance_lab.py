@@ -73,7 +73,7 @@ def _norm_code(code: str) -> str:
 
 
 def pool_codes(eng: Any) -> List[str]:
-    path = os.path.join(ROOT, "data", "index_pools.json")
+    path = os.path.join(os.environ.get("TICK_DATA_DIR") or os.path.join(ROOT, "data"), "index_pools.json")
     with open(path, "r", encoding="utf-8") as f:
         p = json.load(f)
     codes: set = set()

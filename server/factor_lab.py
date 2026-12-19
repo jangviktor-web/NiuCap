@@ -30,8 +30,9 @@ from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 import numpy as np
 
-POOL_FILE = os.path.join(os.path.dirname(os.path.dirname(
-    os.path.abspath(__file__))), "data", "index_pools.json")
+_POOL_DATA_DIR = os.environ.get("TICK_DATA_DIR") or os.path.join(
+    os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "data")
+POOL_FILE = os.path.join(_POOL_DATA_DIR, "index_pools.json")
 
 # 因子列表：(key, 中文名, 类别, 计算函数)
 # 方向由 IC 符号决定，不预先假设「越大越好」。

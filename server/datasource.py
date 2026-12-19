@@ -1225,8 +1225,10 @@ def index_quotes():
 # 股票池（本地内置，来自中证指数官网成分股，稳定不限流）
 # ---------------------------------------------------------------------------
 
-POOL_FILE = os.path.join(os.path.dirname(os.path.dirname(
-    os.path.abspath(__file__))), "data", "index_pools.json")
+# 数据目录：桌面版由启动器设 TICK_DATA_DIR；源码/云端态仍为项目 data/
+_DATA_DIR = os.environ.get("TICK_DATA_DIR") or os.path.join(
+    os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "data")
+POOL_FILE = os.path.join(_DATA_DIR, "index_pools.json")
 
 
 def load_pool():
@@ -1235,6 +1237,18 @@ def load_pool():
         with open(POOL_FILE, "r", encoding="utf-8") as f:
             pools = json.load(f)
     except Exception:
+        pools = None
+    if not pools:
+        # 兜底：种子文件缺失时用 eltdx 全量 A 股代码表当股票池（无指数归属标签），
+        # 保证 MARKET / 连板 / 复盘等「全市场」路径在首装缺文件时也能取到行情。
+        try:
+            _e = _load_eltdx_source()
+            if _e is not None:
+                bare_codes = sorted({bare(normalize(c)) for c in _e.all_a_shares() if c})
+                if bare_codes:
+                    return {c: [] for c in bare_codes}, {"all": "全部A股"}
+        except Exception:
+            pass
         return {}, {}
     members = {}
     meta = {}

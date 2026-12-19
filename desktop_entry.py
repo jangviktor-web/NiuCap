@@ -78,6 +78,25 @@ def default_data_dir() -> str:
     return os.path.join(user_base_dir(), "NiuCap")
 
 
+def ensure_seed_data(data_dir: str) -> None:
+    """首次运行把随包携带的 index_pools.json 种子复制到数据目录。
+
+    仓库 data/ 不入库；缺少它 pool_rows 返回空，市场列表 / 连板 / 复盘全空。
+    """
+    dst = os.path.join(data_dir, "index_pools.json")
+    if os.path.isfile(dst):
+        return
+    src = os.path.join(resource_root(), "seed", "index_pools.json")
+    if os.path.isfile(src):
+        try:
+            import shutil
+            os.makedirs(data_dir, exist_ok=True)
+            shutil.copyfile(src, dst)
+            print(f"[桌面] 已写入股票池种子：{dst}", flush=True)
+        except OSError as e:
+            print(f"[桌面] 写入股票池种子失败：{e}", flush=True)
+
+
 def load_data_dir() -> str:
     """优先级：环境变量 > %APPDATA%\\NiuCap\\config.json > exe 同目录旧 config > 平台默认。"""
     env = os.environ.get("TICK_DATA_DIR")
@@ -274,8 +293,11 @@ def main():
     server_only, port_arg = parse_args(sys.argv[1:])
     data_dir = load_data_dir()
     os.makedirs(data_dir, exist_ok=True)
+    ensure_seed_data(data_dir)
     os.environ["TICK_DATA_DIR"] = data_dir
-    os.environ.setdefault("TICK_AUTH_REQ_SCREEN", "0")  # 桌面本机自用，默认免登录
+    # 桌面版本机自用：默认管理员模式（免注册/免登录，自动绑定 admin）。
+    # 仅 desktop_entry 设置此变量；网页 / 云端部署不设，鉴权行为完全不变。
+    os.environ.setdefault("NIUCAP_DESKTOP_ADMIN", "1")
 
     # ponytail: 冻结态 console=False 时 stdout/stderr 是 None，uvicorn 的
     # 默认 formatter 调 .isatty() 会崩。在起服务前指向数据目录的真实文件。

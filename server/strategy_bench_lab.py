@@ -84,7 +84,7 @@ def _norm_code(code: str) -> str:
 
 def pool_codes(eng: Any, pools=("000300", "000852")) -> List[str]:
     """取沪深300 + 中证1000 成分（去重、带前缀规范化），只保留引擎里有的。"""
-    path = os.path.join(ROOT, "data", "index_pools.json")
+    path = os.path.join(os.environ.get("TICK_DATA_DIR") or os.path.join(ROOT, "data"), "index_pools.json")
     with open(path, "r", encoding="utf-8") as f:
         p = json.load(f)
     codes: set = set()

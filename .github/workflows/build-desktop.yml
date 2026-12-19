@@ -120,6 +120,14 @@ jobs:
             if ($root -ne "200") { throw "root check failed: $root" }
             Write-Host "SMOKE_OK health=$health root=$root"
 
+            # 桌面默认管理员模式（NIUCAP_DESKTOP_ADMIN=1）：无登录自动绑定 admin
+            $me = (& curl.exe -s --max-time 5 --noproxy "*" "http://127.0.0.1:8899/api/auth/me" 2>$null)
+            $who = (& curl.exe -s --max-time 5 --noproxy "*" "http://127.0.0.1:8899/api/admin/whoami" 2>$null)
+            Write-Host "AUTH_ME=$me"
+            Write-Host "ADMIN_WHOAMI=$who"
+            if ($me -notmatch '"username":"admin"' -or $me -notmatch '"logged_in":true') { throw "desktop admin auto-login failed" }
+            if ($who -notmatch '"is_admin":true') { throw "desktop admin whoami failed" }
+
             # 等 health_check 模块自驱日志落盘（验证 scripts 打包与导入路径）
             $text = ""
             for ($i = 0; $i -lt 40; $i++) {
@@ -167,6 +175,15 @@ jobs:
           root=$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 --noproxy '*' http://127.0.0.1:8899/)
           if [ "$root" != "200" ]; then echo "root failed: $root"; cat "$OUT"; exit 1; fi
           echo "SMOKE_OK health=$health root=$root"
+
+          # 桌面默认管理员模式（NIUCAP_DESKTOP_ADMIN=1）：无登录自动绑定 admin
+          me=$(curl -s --max-time 5 --noproxy '*' http://127.0.0.1:8899/api/auth/me)
+          who=$(curl -s --max-time 5 --noproxy '*' http://127.0.0.1:8899/api/admin/whoami)
+          echo "AUTH_ME=$me"
+          echo "ADMIN_WHOAMI=$who"
+          echo "$me" | grep -q '"username":"admin"' || { echo "desktop admin auto-login failed"; exit 1; }
+          echo "$me" | grep -q '"logged_in":true' || { echo "desktop admin auto-login failed"; exit 1; }
+          echo "$who" | grep -q '"is_admin":true' || { echo "desktop admin whoami failed"; exit 1; }
 
           LOGS=("$OUT")
           [ -f "$TICK_DATA_DIR/desktop.log" ] && LOGS+=("$TICK_DATA_DIR/desktop.log")

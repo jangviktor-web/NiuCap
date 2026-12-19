@@ -9,6 +9,8 @@
 """
 import os
 
+from PyInstaller.utils.hooks import collect_all
+
 _ROOT = os.path.abspath(globals().get("SPECPATH") or os.path.dirname(SPEC))
 
 # 前端单页应用随包携带；web/ 在冻结态由 sys._MEIPASS 定位
@@ -18,6 +20,9 @@ datas = [
     # 按数据文件带到 _MEIPASS/scripts，运行期由 server 代码把该目录加入 sys.path
     ("scripts/health_check.py", "scripts"),
     ("scripts/sync_bars.py", "scripts"),
+    # 指数成分股种子池（沪深300/中证500/中证1000/中证2000，共 3800 只）：
+    # 桌面首次启动由 desktop_entry 复制到用户数据目录，避免全新安装行情为空
+    ("seed/index_pools.json", "seed"),
 ]
 
 # 运行时版本信息（供更新检查对比）；仅在构建生成后存在
@@ -33,6 +38,21 @@ hiddenimports = [
     "webview",                      # 内嵌窗口，动态选择平台后端
 ]
 
+binaries = []
+
+# eltdx 等包含原生扩展（eltdx/_native.pyd）与 JSON 资源（tdx_server.json 等），
+# 且在函数内动态 import（importlib.import_module），PyInstaller 静态分析抓不到；
+# 用 collect_all 把 datas/binaries/hiddenimports 一并收进来，否则冻结态连不上 eltdx。
+for _pkg in ("eltdx", "quantalib", "pytdx"):
+    try:
+        _d, _b, _h = collect_all(_pkg)
+        datas += _d
+        binaries += _b
+        hiddenimports += _h
+    except Exception as _e:
+        print(f"[spec] collect_all({_pkg}) 跳过：{_e}")
+hiddenimports.append("eltdx._native")
+
 # 桌面包瘦身：排除用不到的标准库与云数据库驱动（冒烟测试兜底验证不影响运行）。
 # pymysql 仅 TICK_DB_HOST 云数据库模式使用，桌面默认 SQLite 不需要；
 # 若桌面用户需要连云数据库，可从源码运行或另行安装。
@@ -47,7 +67,7 @@ excludes = [
 a = Analysis(
     ["desktop_entry.py"],
     pathex=["server"],          # server/*.py 按裸名导入
-    binaries=[],
+    binaries=binaries,
     datas=datas,
     hiddenimports=hiddenimports,
     hookspath=[],

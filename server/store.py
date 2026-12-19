@@ -1207,6 +1207,20 @@ def get_user(user_id: int) -> Optional[Dict[str, Any]]:
     return dict(r) if r else None
 
 
+def get_user_by_username(username: str) -> Optional[Dict[str, Any]]:
+    """按用户名取用户（只读，不含密码字段）；供桌面默认管理员绑定用。"""
+    name = (username or "").strip()
+    if not name:
+        return None
+    c = _conn()
+    r = c.execute("SELECT id,username,display,cash FROM users WHERE username=?",
+                  (name,)).fetchone()
+    if not r:
+        return None
+    return {"id": int(r["id"]), "username": r["username"],
+            "display": r["display"], "cash": float(r["cash"])}
+
+
 def create_user(username: str, display: str = "") -> Dict[str, Any]:
     """旧接口：建一个无密码账号（供内部/测试用）。"""
     c = _conn()
