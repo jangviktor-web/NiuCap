@@ -8,6 +8,8 @@
 版本号来自 CI 注入（tag / workflow_dispatch 输入 / 0.0.0-dev+短SHA）。
 """
 import os
+import re
+import sys
 
 from PyInstaller.utils.hooks import collect_all
 
@@ -94,7 +96,7 @@ exe = EXE(
     disable_windowed_traceback=False,
     argv_emulation=False,
     target_arch=None,
-    icon="docs/logo.ico",       # 与 README 同款图标
+    icon={"win32": "docs/logo.ico", "darwin": "docs/logo.icns"}.get(sys.platform),  # 与 README 同款图标
     version=_VERSION_INFO if os.path.exists(_VERSION_INFO) else None,
     codesign_identity=None,
     entitlements_file=None,
@@ -109,3 +111,29 @@ coll = COLLECT(
     upx_exclude=[],
     name="NiuCap",
 )
+
+# macOS: 生成带 .icns 图标的 NiuCap.app bundle（dmg 打包这个 .app）
+if sys.platform == "darwin":
+    _bundle_version = "0.0.0"
+    if os.path.exists(_VERSION_TXT):
+        try:
+            with open(_VERSION_TXT, encoding="utf-8") as _vf:
+                _raw_ver = _vf.read().strip()
+            _m = re.match(r"\d+(?:\.\d+){0,2}", _raw_ver)
+            if _m:
+                _bundle_version = _m.group(0)
+        except OSError:
+            pass
+    app = BUNDLE(
+        coll,
+        name="NiuCap.app",
+        icon="docs/logo.icns",
+        bundle_identifier="com.niucap.desktop",
+        version=_bundle_version,
+        info_plist={
+            "CFBundleDisplayName": "NiuCap",
+            "CFBundleName": "NiuCap",
+            "CFBundleShortVersionString": _bundle_version,
+            "NSHighResolutionCapable": True,
+        },
+    )

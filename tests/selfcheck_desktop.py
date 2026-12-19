@@ -140,6 +140,8 @@ for needle in ["--server-only", "windows-2022", "macos-26", "ubuntu-22.04",
     assert needle in wf, needle
 lock = open(os.path.join(ROOT, "requirements-lock.txt"), encoding="utf-8").read()
 assert "pyinstaller==6." in lock and "pywebview==" in lock
+assert os.path.isfile(os.path.join(ROOT, "docs", "logo.icns"))
+assert "BUNDLE(" in spec and "docs/logo.icns" in spec
 assert os.path.isfile(os.path.join(ROOT, "installer", "ChineseSimplified.isl"))
 assert os.path.isfile(os.path.join(ROOT, "scripts", "gen_build_version.py"))
 # 10) 桌面默认管理员模式（仅 desktop_entry 设环境变量，网页版默认不启用）

@@ -161,7 +161,9 @@ jobs:
           export TICK_DATA_DIR="$RUNNER_TEMP/niucap-smoke-data"
           rm -rf "$TICK_DATA_DIR"; mkdir -p "$TICK_DATA_DIR"
           OUT="$RUNNER_TEMP/niucap-smoke.log"
-          ./dist/NiuCap/NiuCap --server-only --port 8899 >"$OUT" 2>&1 &
+          BIN="./dist/NiuCap/NiuCap"
+          if [ -x "./dist/NiuCap.app/Contents/MacOS/NiuCap" ]; then BIN="./dist/NiuCap.app/Contents/MacOS/NiuCap"; fi
+          "$BIN" --server-only --port 8899 >"$OUT" 2>&1 &
           PID=$!
           cleanup() {
             kill "$PID" 2>/dev/null || true
@@ -243,10 +245,16 @@ jobs:
         run: |
           set -euo pipefail
           VER="${{ steps.version.outputs.file_version }}"
+          test -d "dist/NiuCap.app"
+          find "dist/NiuCap.app" -name "*.icns" | grep -q . || { echo "missing .icns in NiuCap.app"; exit 1; }
+          echo "--- Info.plist icon keys ---"
+          plutil -p "dist/NiuCap.app/Contents/Info.plist" | grep -iE "Icon|Bundle" || true
+          rm -rf dmg-src && mkdir -p dmg-src
+          cp -R "dist/NiuCap.app" "dmg-src/"
           brew install --quiet create-dmg || true
-          create-dmg --volname "NiuCap" --window-size 500 300 --app-drop-link 360 150 \
-            "NiuCap-macOS-${VER}.dmg" "dist/NiuCap/" || \
-            hdiutil create -volname NiuCap -srcfolder 'dist/NiuCap' -ov -format UDZO "NiuCap-macOS-${VER}.dmg"
+          create-dmg --volname "NiuCap" --volicon "docs/logo.icns" --window-size 500 300 --app-drop-link 360 150 \
+            "NiuCap-macOS-${VER}.dmg" "dmg-src" || \
+            hdiutil create -volname NiuCap -srcfolder 'dmg-src' -ov -format UDZO "NiuCap-macOS-${VER}.dmg"
 
       - name: Package Linux
         if: matrix.name == 'linux'
