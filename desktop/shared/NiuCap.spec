@@ -1,10 +1,10 @@
 # -*- mode: python ; coding: utf-8 -*-
 """PyInstaller 打包配置 —— 由 .github/workflows/build-desktop.yml 调用。
 
-用法：pyinstaller NiuCap.spec --noconfirm
+用法：pyinstaller desktop/shared/NiuCap.spec --noconfirm
 产物：dist/NiuCap/（onedir，方便签名与 Inno Setup 封装）
 
-构建前由 scripts/gen_build_version.py 生成 build/version.txt 与 build/version_info.txt，
+构建前由 desktop/shared/gen_build_version.py 生成 build/version.txt 与 build/version_info.txt，
 版本号来自 CI 注入（tag / workflow_dispatch 输入 / 0.0.0-dev+短SHA）。
 """
 import os
@@ -13,22 +13,30 @@ import sys
 
 from PyInstaller.utils.hooks import collect_all
 
-_ROOT = os.path.abspath(globals().get("SPECPATH") or os.path.dirname(SPEC))
+_SPEC_DIR = os.path.abspath(globals().get("SPECPATH") or os.path.dirname(SPEC))
+_REPO_ROOT = os.path.dirname(os.path.dirname(_SPEC_DIR))   # desktop/shared -> 仓库根
+
+def _repo(*parts):
+    return os.path.join(_REPO_ROOT, *parts)
+
+def _desktop(*parts):
+    return os.path.join(_SPEC_DIR, *parts)
 
 # 前端单页应用随包携带；web/ 在冻结态由 sys._MEIPASS 定位
+# 桌面专用文件全部从 desktop/ 下取；在线应用文件只读取不修改
 datas = [
-    ("web", "web"),
+    (_repo("web"), "web"),
     # app.py / scheduler.py 会 import scripts/ 下的这两个模块（在函数内动态导入），
     # 按数据文件带到 _MEIPASS/scripts，运行期由 server 代码把该目录加入 sys.path
-    ("scripts/health_check.py", "scripts"),
-    ("scripts/sync_bars.py", "scripts"),
+    (_repo("scripts", "health_check.py"), "scripts"),
+    (_repo("scripts", "sync_bars.py"), "scripts"),
     # 指数成分股种子池（沪深300/中证500/中证1000/中证2000，共 3800 只）：
     # 桌面首次启动由 desktop_entry 复制到用户数据目录，避免全新安装行情为空
-    ("seed/index_pools.json", "seed"),
+    (_desktop("seed", "index_pools.json"), "seed"),
 ]
 
 # 运行时版本信息（供更新检查对比）；仅在构建生成后存在
-_VERSION_TXT = os.path.join(_ROOT, "build", "version.txt")
+_VERSION_TXT = os.path.join(_REPO_ROOT, "build", "version.txt")
 if os.path.exists(_VERSION_TXT):
     datas.append((_VERSION_TXT, "."))
 
@@ -67,8 +75,8 @@ excludes = [
 ]
 
 a = Analysis(
-    ["desktop_entry.py"],
-    pathex=["server"],          # server/*.py 按裸名导入
+    [_desktop("desktop_entry.py")],
+    pathex=[_repo("server")],   # server/*.py 按裸名导入
     binaries=binaries,
     datas=datas,
     hiddenimports=hiddenimports,
@@ -80,7 +88,7 @@ a = Analysis(
 
 pyz = PYZ(a.pure)
 
-_VERSION_INFO = os.path.join(_ROOT, "build", "version_info.txt")
+_VERSION_INFO = os.path.join(_REPO_ROOT, "build", "version_info.txt")
 
 exe = EXE(
     pyz,
@@ -96,7 +104,8 @@ exe = EXE(
     disable_windowed_traceback=False,
     argv_emulation=False,
     target_arch=None,
-    icon={"win32": "docs/logo.ico", "darwin": "docs/logo.icns"}.get(sys.platform),  # 与 README 同款图标
+    icon={"win32": _repo("desktop", "windows", "logo.ico"),
+          "darwin": _repo("desktop", "macos", "logo.icns")}.get(sys.platform),  # 与 README 同款图标
     version=_VERSION_INFO if os.path.exists(_VERSION_INFO) else None,
     codesign_identity=None,
     entitlements_file=None,
@@ -127,7 +136,7 @@ if sys.platform == "darwin":
     app = BUNDLE(
         coll,
         name="NiuCap.app",
-        icon="docs/logo.icns",
+        icon=_repo("desktop", "macos", "logo.icns"),
         bundle_identifier="com.niucap.desktop",
         version=_bundle_version,
         info_plist={

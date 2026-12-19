@@ -240,19 +240,32 @@ def _bootstrap_bars_if_needed():
             return
         _ex = _src.eltdx_source
         codes = _ex.all_a_shares()
-        chunk = 500
+        # 100 只/块：单事务约 2.5 万行，持锁时间短，与启动期其他写线程竞争时可快速让出
+        chunk = 100
         ok_total = 0
         rows_total = 0
         _BOOTSTRAP_STATE.update(state="running", done=0, total=len(codes))
         for i in range(0, len(codes), chunk):
             part = codes[i:i + chunk]
+            print(f"[bootstrap] 分块 {i}-{i+len(part)} 取数开始", flush=True)
             try:
                 data = _ex.get_bars_batch(part, count=250, adjust="qfq")
             except Exception as e:
                 print(f"[bootstrap] 分块取数失败（{i}-{i+len(part)}）：{type(e).__name__}: {e}", flush=True)
                 _BOOTSTRAP_STATE["done"] = min(i + chunk, len(codes))
                 continue
-            n = _st.upsert_bars_many(data)
+            print(f"[bootstrap] 分块 {i} 取到 {len(data)} 只，开始写库", flush=True)
+            # 启动期 limitup/review/巡检等线程也会写同一个 SQLite；WAL 单写者，
+            # 大事务撞上就报 database is locked。逐块重试即可，不改在线版逻辑。
+            for attempt in range(4):
+                try:
+                    n = _st.upsert_bars_many(data)
+                    break
+                except Exception as e:
+                    if "locked" in str(e).lower() and attempt < 3:
+                        time.sleep(1.5 * (attempt + 1))
+                        continue
+                    raise
             ok_total += len(data)
             rows_total += n
             _BOOTSTRAP_STATE["done"] = min(i + chunk, len(codes))

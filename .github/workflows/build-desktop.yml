@@ -82,10 +82,10 @@ jobs:
           pip install -r requirements-lock.txt
 
       - name: Generate version metadata
-        run: python scripts/gen_build_version.py "${{ steps.version.outputs.version }}"
+        run: python desktop/shared/gen_build_version.py "${{ steps.version.outputs.version }}"
 
       - name: PyInstaller build
-        run: pyinstaller NiuCap.spec --noconfirm
+        run: pyinstaller desktop/shared/NiuCap.spec --noconfirm
 
       - name: Bundle size report
         shell: bash
@@ -215,7 +215,7 @@ jobs:
         if: matrix.name == 'windows'
         uses: Minionguyjpro/Inno-Setup-Action@b8e8eb5936437c243592fda645c96dfc6488c275 # v1.2.2
         with:
-          path: installer.iss
+          path: desktop/windows/installer.iss
           options: /DMyAppVersion="${{ steps.version.outputs.version }}" /DMyFileVersion="${{ steps.version.outputs.file_version }}"
 
       - name: Collect Windows artifacts
@@ -252,7 +252,7 @@ jobs:
           rm -rf dmg-src && mkdir -p dmg-src
           cp -R "dist/NiuCap.app" "dmg-src/"
           brew install --quiet create-dmg || true
-          create-dmg --volname "NiuCap" --volicon "docs/logo.icns" --window-size 500 300 --app-drop-link 360 150 \
+          create-dmg --volname "NiuCap" --volicon "desktop/macos/logo.icns" --window-size 500 300 --app-drop-link 360 150 \
             "NiuCap-macOS-${VER}.dmg" "dmg-src" || \
             hdiutil create -volname NiuCap -srcfolder 'dmg-src' -ov -format UDZO "NiuCap-macOS-${VER}.dmg"
 
