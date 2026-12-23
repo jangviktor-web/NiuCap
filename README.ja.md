@@ -10,9 +10,11 @@
 
 <br>
 
-<a href="https://ab1dde4ffb5e275c5.app.workbuddy.link/" target="_blank"><img src="https://img.shields.io/badge/%E2%9A%A1%20Live%20Demo-Open%20the%20demo%20site-FF6B35?style=for-the-badge&labelColor=2D2D2D" alt="ライブデモ"></a>
+<a href="https://ab1dde4ffb5e275c5.app.workbuddy.host/?sharecode=UWKNLEYVZ2" target="_blank"><img src="https://img.shields.io/badge/%E2%9A%A1%20Live%20Demo-Open%20the%20demo%20site-FF6B35?style=for-the-badge&labelColor=2D2D2D" alt="ライブデモ"></a>
 
 <sub>インストール不要 · 開いてすぐ使える · デモデータはプレビュー用</sub>
+
+<sub>⚠️ WorkBuddy の仕様変更：デモは<b>共有コード付きの完全な URL</b> で開く必要があります（<code>?sharecode=</code> を外すと「リンク不完全」）。完全な URL：<code>https://ab1dde4ffb5e275c5.app.workbuddy.host/?sharecode=UWKNLEYVZ2</code></sub>
 
 <br>
 
@@ -45,7 +47,7 @@
 
 ## 🎬 アニメーションデモ
 
-> [デモサイト](https://ab1dde4ffb5e275c5.app.workbuddy.link/)を実際の引けデータで録画したものです。クリックで拡大表示できます。
+> [デモサイト](https://ab1dde4ffb5e275c5.app.workbuddy.host/?sharecode=UWKNLEYVZ2)を実際の引けデータで録画したものです。クリックで拡大表示できます。
 
 | | |
 | :---: | :---: |
@@ -90,7 +92,7 @@
 
 ## 🚀 5分で起動
 
-> 💡 インストール前にまず[**ライブデモ**](https://ab1dde4ffb5e275c5.app.workbuddy.link/)をお試しください。
+> 💡 インストール前にまず[**ライブデモ**](https://ab1dde4ffb5e275c5.app.workbuddy.host/?sharecode=UWKNLEYVZ2)をお試しください。
 
 ```bash
 git clone https://github.com/jangviktor-web/NiuCap.git niucap

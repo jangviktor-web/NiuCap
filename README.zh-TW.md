@@ -10,9 +10,11 @@
 
 <br>
 
-<a href="https://ab1dde4ffb5e275c5.app.workbuddy.link/" target="_blank"><img src="https://img.shields.io/badge/%E2%9A%A1%20Live%20Demo-Open%20the%20demo%20site-FF6B35?style=for-the-badge&labelColor=2D2D2D" alt="線上體驗"></a>
+<a href="https://ab1dde4ffb5e275c5.app.workbuddy.host/?sharecode=UWKNLEYVZ2" target="_blank"><img src="https://img.shields.io/badge/%E2%9A%A1%20Live%20Demo-Open%20the%20demo%20site-FF6B35?style=for-the-badge&labelColor=2D2D2D" alt="線上體驗"></a>
 
 <sub>免安裝 · 打開即用 · 演示環境數據僅供預覽</sub>
+
+<sub>⚠️ WorkBuddy 系統調整：線上體驗改為<b>帶存取憑證的連結</b>，須整條開啟（去掉 <code>?sharecode=</code> 會顯示「連結不完整」）。完整連結：<code>https://ab1dde4ffb5e275c5.app.workbuddy.host/?sharecode=UWKNLEYVZ2</code></sub>
 
 <br>
 
@@ -45,7 +47,7 @@
 
 ## 🎬 動態演示
 
-> 以下動圖為[線上演示站](https://ab1dde4ffb5e275c5.app.workbuddy.link/)實機錄製（真實收盤數據），點擊任意一張可查看大圖。
+> 以下動圖為[線上演示站](https://ab1dde4ffb5e275c5.app.workbuddy.host/?sharecode=UWKNLEYVZ2)實機錄製（真實收盤數據），點擊任意一張可查看大圖。
 
 | | |
 | :---: | :---: |
@@ -90,7 +92,7 @@
 
 ## 🚀 5 分鐘跑起來
 
-> 💡 不想動手裝？先玩 [**線上體驗版**](https://ab1dde4ffb5e275c5.app.workbuddy.link/)。
+> 💡 不想動手裝？先玩 [**線上體驗版**](https://ab1dde4ffb5e275c5.app.workbuddy.host/?sharecode=UWKNLEYVZ2)。
 
 ```bash
 git clone https://github.com/jangviktor-web/NiuCap.git niucap

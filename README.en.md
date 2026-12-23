@@ -10,9 +10,11 @@
 
 <br>
 
-<a href="https://ab1dde4ffb5e275c5.app.workbuddy.link/" target="_blank"><img src="https://img.shields.io/badge/%E2%9A%A1%20Live%20Demo-Open%20the%20demo%20site-FF6B35?style=for-the-badge&labelColor=2D2D2D" alt="Live Demo"></a>
+<a href="https://ab1dde4ffb5e275c5.app.workbuddy.host/?sharecode=UWKNLEYVZ2" target="_blank"><img src="https://img.shields.io/badge/%E2%9A%A1%20Live%20Demo-Open%20the%20demo%20site-FF6B35?style=for-the-badge&labelColor=2D2D2D" alt="Live Demo"></a>
 
 <sub>No install · Open and use · Demo data is for preview only</sub>
+
+<sub>⚠️ WorkBuddy platform change: the live demo now requires a <b>share code</b> — open the full link including <code>?sharecode=</code> (stripping it shows "incomplete link"). Full URL: <code>https://ab1dde4ffb5e275c5.app.workbuddy.host/?sharecode=UWKNLEYVZ2</code></sub>
 
 <br>
 
@@ -45,7 +47,7 @@
 
 ## 🎬 Animated Demo
 
-> Recorded live from the [demo site](https://ab1dde4ffb5e275c5.app.workbuddy.link/) with real closing data. Click any clip to view it full-size.
+> Recorded live from the [demo site](https://ab1dde4ffb5e275c5.app.workbuddy.host/?sharecode=UWKNLEYVZ2) with real closing data. Click any clip to view it full-size.
 
 | | |
 | :---: | :---: |
@@ -90,7 +92,7 @@
 
 ## 🚀 Run It in 5 Minutes
 
-> 💡 Don't want to install? Try the [**live demo**](https://ab1dde4ffb5e275c5.app.workbuddy.link/) first.
+> 💡 Don't want to install? Try the [**live demo**](https://ab1dde4ffb5e275c5.app.workbuddy.host/?sharecode=UWKNLEYVZ2) first.
 
 ```bash
 git clone https://github.com/jangviktor-web/NiuCap.git niucap
