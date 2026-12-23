@@ -420,6 +420,9 @@ def evaluate(
                         continue
                     if res:
                         _sc[r["code"]] = float(res[0])
+                    # 每 200 只让出一次 GIL：预热是后台线程，长循环会把事件循环饿死
+                    if len(_sc) % 200 == 0:
+                        time.sleep(0.001)
                 score_map[dt] = _sc
             except Exception:
                 pass
@@ -436,6 +439,8 @@ def evaluate(
             except Exception:
                 # 单日失败不该中断整轮评估，记为当天无命中
                 hits[key][dt] = set()
+            # 让出 GIL，避免预热线程（CPU 密集）饿死 uvicorn 事件循环导致接口超时
+            time.sleep(0.001)
 
     # ---- 聚合 IC ----
     items: List[Dict[str, Any]] = []
