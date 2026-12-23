@@ -5,6 +5,8 @@
 set -u
 ROOT=/workspace/tick-stock-panel
 URL=${TICK_SITE_URL:-https://ab1dde4ffb5e275c5.app.workbuddy.host/}
+# 在线应用若启用了 sharecode 访问控制，完整地址（含 ?sharecode=...）放 data/site_url（不入库）
+[ -s "$ROOT/data/site_url" ] && URL="$(tr -d '\r\n' < "$ROOT/data/site_url")"
 LOG="$ROOT/data/service_daemon.log"
 PY=/root/.pyenv/versions/3.11.1/bin/python
 mkdir -p "$ROOT/data"

@@ -122,14 +122,20 @@ def _probe(url: str, timeout: int = TIMEOUT) -> Dict[str, Any]:
 def _check(url: str) -> Dict[str, Any]:
     """完整跑一轮检查，返回各项结果。"""
     checks: List[Dict[str, Any]] = []
-    base = url.rstrip("/")
+    # 保留查询串（如在线应用访问控制要求的 ?sharecode=...），拼子路径时不能丢
+    from urllib.parse import urlsplit, urlunsplit
+    _sp = urlsplit(url)
+    base = urlunsplit((_sp.scheme, _sp.netloc, _sp.path.rstrip("/"), "", ""))
+
+    def _q(path: str) -> str:
+        return path + ("?" + _sp.query if _sp.query else "")
 
     def add(name: str, passed: bool, detail: str, fatal: bool = True):
         checks.append({"name": name, "pass": passed, "detail": detail,
                        "fatal": fatal})
 
     # ① 首页
-    home = _probe(base + "/")
+    home = _probe(_q(base + "/"))
     html_ok = home["ok"] and home["status"] == 200 and len(home["body"]) > 5000
     add("首页可访问", html_ok,
         f"HTTP {home['status']} · {home['elapsed']}s · {len(home['body'])} 字节"
@@ -142,7 +148,7 @@ def _check(url: str) -> Dict[str, Any]:
         add("数据合理性", False, "跳过（首页不通）", fatal=False)
     else:
         # ② 健康接口
-        hp = _probe(base + "/api/health")
+        hp = _probe(_q(base + "/api/health"))
         try:
             hj = json.loads(hp["body"])
         except Exception:

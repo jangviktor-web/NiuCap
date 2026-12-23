@@ -109,7 +109,18 @@ def main():
         time.sleep(4)
     # 线上地址用轻量 /api/health 探测（首页 1MB 冷启动时可能慢到 9s+）
     site = os.environ.get("TICK_SITE_URL", "https://ab1dde4ffb5e275c5.app.workbuddy.host/").rstrip("/")
-    online = probe(site + "/api/health", timeout=30)
+    _uf = os.path.join(ROOT, "data", "site_url")
+    if "TICK_SITE_URL" not in os.environ and os.path.isfile(_uf):
+        try:
+            _u = open(_uf, encoding="utf-8").read().strip()
+            if _u:
+                site = _u.rstrip("/")
+        except Exception:
+            pass
+    from urllib.parse import urlsplit, urlunsplit
+    _sp = urlsplit(site)
+    health_url = urlunsplit((_sp.scheme, _sp.netloc, _sp.path.rstrip("/") + "/api/health", _sp.query, ""))
+    online = probe(health_url, timeout=30)
     logp = os.path.join(ROOT, "data", "service_daemon.log")
     last = ""
     if os.path.exists(logp):
