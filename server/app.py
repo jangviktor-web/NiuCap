@@ -183,7 +183,7 @@ _BOOT_TS = time.time()
 #: 后台落库任务的共享状态（同一时刻只允许一个任务，见 api_admin_bars_sync）
 _SYNC_STATE: Dict[str, Any] = {"running": False, "started": 0.0, "finished": 0.0,
                                "scope": "", "total": 0, "done": 0,
-                               "ok_count": 0, "error": "", "note": ""}
+                               "ok_count": 0, "error": "", "note": "", "source": ""}
 
 
 def _warm():
@@ -295,6 +295,15 @@ def startup():
             import review as _review
             _review.build()
             print("[review] 复盘预热完成")
+            # 统一自动更新中心接管后，复盘固化由时间表触发（默认 15:50），
+            # 旧的每小时巡检线程退出，避免两处同时 capture。
+            try:
+                import schedule_center as _sc
+                if _sc.managed():
+                    print("[review] 复盘固化由自动更新中心接管，旧定时循环退出")
+                    return
+            except Exception:
+                pass
             # 2026-12-14 修复：旧实现每小时醒一次，落点约 :01。收盘阈值 15:05，
             # 于是 15:01 那次判定「未收盘」→ 直接睡 3600s → 15:05-16:01 整整
             # 56 分钟没有当日记录。这期间任何 /api/review 都会走到 capture() 的
@@ -324,6 +333,9 @@ def startup():
         time.sleep(30)
         while True:
             try:
+                import schedule_center as _sc
+                if _sc.managed():
+                    return                  # 已由自动更新中心接管（etf_flow 任务）
                 import etf_flow as _ef
                 rec = _ef.collect()
                 if rec:
@@ -348,6 +360,9 @@ def startup():
         time.sleep(5)
         while True:
             try:
+                import schedule_center as _sc
+                if _sc.managed():
+                    return                  # 已由自动更新中心接管（national_* 任务）
                 import national_team as _nt
                 morning = _nt.in_morning_window()
                 probe = _nt.in_gap_probe_window()
@@ -382,6 +397,9 @@ def startup():
         time.sleep(5)                       # 等 store/配置就绪即可，行情池由后台线程自己拉
         while True:
             try:
+                import schedule_center as _sc
+                if _sc.managed():
+                    return                  # 已由自动更新中心接管（limitup 任务）
                 import limitup as _lp
                 if _lp.warm_up_if_due():
                     print("[limitup] 收盘预热已触发（后台计算连板）")
@@ -439,6 +457,14 @@ def startup():
         nf.ensure_history_loaded()
     except Exception as e:
         print(f"[history] 缓冲预热失败（将从实时流重新积累）：{e}")
+
+    # 交易日自动更新中心：统一时间表（12 个模块）+ 自动触发。
+    # 必须最先启动：后面的旧 daemon 调度检测到 managed() 后自动让位，避免重复触发。
+    try:
+        import schedule_center as _sc
+        _sc.start()
+    except Exception as e:
+        print(f"[schedule] 自动更新中心启动失败（回落到各模块旧调度）：{e}")
 
     # 日线落库每日调度（开关默认关，由 config 控制；开启后无需重启）
     try:
@@ -5044,7 +5070,17 @@ def api_admin_bars_sync(request: Request, payload: Dict[str, Any] = Body(default
                 return
             _SYNC_STATE["gate"] = gate_r["reason"]
             _SYNC_STATE["total"] = len(codes)
-            res = sb.sync_via_eltdx(codes, count, workers=6, limit=limit)
+            try:
+                res = sb.sync_via_eltdx(codes, count, workers=6, limit=limit)
+                _SYNC_STATE["source"] = "eltdx"
+            except Exception as _e:
+                # 云端沙箱连不上通达信 7709 时，管理页「开始同步」不能整天失败：
+                # 与 scheduler._do_sync 同一策略，回落腾讯逐只源（带增量预筛）。
+                print(f"[sync-bars] eltdx 不可用（{type(_e).__name__}: {_e}），回落腾讯源")
+                import scheduler as _sch
+                res = _sch._sync_via_tencent(
+                    sb, codes[:limit] if limit else codes, count, workers=8)
+                _SYNC_STATE["source"] = "tencent"
             _SYNC_STATE["ok_count"] = res[0] if isinstance(res, tuple) else 0
             # 落库完成后的固定动作（与每日定时 run_now 同款）：
             # 1) 重载内存历史引擎——否则体检/选股一直用旧数据直到重启；
@@ -5113,6 +5149,56 @@ def api_admin_bars_schedule_run(request: Request, payload: Dict[str, Any] = Body
 
     threading.Thread(target=_run, daemon=True).start()
     return {"ok": True, "running": True, "note": "已在后台开始"}
+
+
+# ---------------------------------------------------------------- 自动更新中心
+# 交易日各模块的自动刷新时间表（单一来源 server/schedule_center.py）：
+# 查看 / 改时间与开关 / 立即执行 / 还原默认。全部仅管理员可操作。
+
+@app.get("/api/admin/schedule")
+def api_admin_schedule(request: Request):
+    """自动更新中心全量状态：交易日判定、每个模块的时间/窗口/今日状态/上次结果。"""
+    _require_admin(request)
+    import schedule_center as sc
+    return sc.state()
+
+
+@app.put("/api/admin/schedule/{jid}")
+def api_admin_schedule_set(jid: str, request: Request,
+                           payload: Dict[str, Any] = Body(default={})):
+    """改某个模块的执行时间（at=HH:MM）或开关（enabled=true/false），立即生效。"""
+    _require_admin(request)
+    import schedule_center as sc
+    at = payload.get("at") if "at" in payload else None
+    enabled = payload.get("enabled") if "enabled" in payload else None
+    try:
+        return sc.configure(jid, at=at, enabled=enabled)
+    except KeyError as e:
+        raise HTTPException(404, str(e).strip("'"))
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+
+
+@app.delete("/api/admin/schedule/{jid}")
+def api_admin_schedule_reset(jid: str, request: Request):
+    """还原某模块的时间与开关到默认值。"""
+    _require_admin(request)
+    import schedule_center as sc
+    try:
+        return sc.reset(jid)
+    except KeyError as e:
+        raise HTTPException(404, str(e).strip("'"))
+
+
+@app.post("/api/admin/schedule/{jid}/run")
+def api_admin_schedule_run(jid: str, request: Request):
+    """不等定时，立即在后台执行一次该模块（成功会记今日已完成，不再自动重复）。"""
+    _require_admin(request)
+    import schedule_center as sc
+    try:
+        return sc.trigger(jid)
+    except KeyError as e:
+        raise HTTPException(404, str(e).strip("'"))
 
 
 # ---------------------------------------------------------------- 巡检与日志
