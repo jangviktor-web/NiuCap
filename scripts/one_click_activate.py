@@ -67,7 +67,12 @@ def main():
         if os.path.exists(src): shutil.copy(src, dst)
     record("1-种子池", os.path.exists(dst), dst)
 
-    # 2 全市场日线
+    # 2 全市场日线（空库先建表，否则 sync_bars 覆盖率检查报 no such table）
+    try:
+        sys.path.insert(0, os.path.join(ROOT, "server"))
+        import store; store.initialize()
+    except Exception as e:
+        log("2-日线", f"建表初始化跳过: {e}")
     rows, codes = bars_rows()
     if a.skip_bars:
         record("2-日线", True, f"按 --skip-bars 跳过（现有 rows={rows} codes={codes}，数据不全后续重跑补齐）")
