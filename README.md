@@ -316,9 +316,9 @@ python server/run.py          # 或 ./deploy.sh（后台常驻 + 可选 Cloudfla
 
 ## ☁ 云项目一键点亮
 
-![WorkBuddy 一步步部署录屏](docs/demo/deploy-workbuddy.gif)
+![WorkBuddy 一步步部署录屏](docs/demo/deploy-workbuddy.webp)
 
-> 上图为 2026-12-26 实录：新开 WorkBuddy 会话贴项目地址 → 部署引导 7 步自动执行 → 全模块验收 14/14 → 拿到在线地址（全程约 45 分钟，GIF 为阶段截图合成）。高清版：[deploy-workbuddy.mp4](docs/demo/deploy-workbuddy.mp4)
+> 上图为 2026-12-26 实录：新开 WorkBuddy 会话贴项目地址 → 部署引导 7 步自动执行 → 全模块验收 14/14 → 拿到在线地址（全程约 45 分钟，WebP 动图为阶段截图合成）
 
 在 WorkBuddy 等云环境首次搭建时，代码层兜底（本地13维/涨跌分布/腾讯源回落/自动更新中心）已合并进仓库，数据初始化一条命令完成：
 
