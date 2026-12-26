@@ -464,12 +464,378 @@ def notices(code: str, limit: int = 10) -> List[Dict[str, Any]]:
 
 # ---------------------------------------------------------------- 市场
 
+# 本地 13 维画像 / 涨跌分布兜底缓存（westock CLI 不可用时）
+_LOCAL_OV_CACHE: Dict[str, Any] = {"at": 0.0, "val": None}
+_LOCAL_CD_CACHE: Dict[str, Any] = {"at": 0.0, "val": None}
+_LOCAL_TTL = 300
+
+
+def _seg(x, pts):
+    """分段线性映射（两端截断）。pts 为 [(x, y), ...] 升序。"""
+    if x is None:
+        return None
+    try:
+        x = float(x)
+    except (TypeError, ValueError):
+        return None
+    if x <= pts[0][0]:
+        return float(pts[0][1])
+    for (x0, y0), (x1, y1) in zip(pts, pts[1:]):
+        if x <= x1:
+            if x1 == x0:
+                return float(y1)
+            return float(y0 + (y1 - y0) * (x - x0) / (x1 - x0))
+    return float(pts[-1][1])
+
+
+def _limit_pct(code: str) -> float:
+    """涨跌停幅度：北交所 30%、双创 20%、其余主板 10%。"""
+    c = str(code or "")
+    if c.startswith("bj"):
+        return 30.0
+    bare = c[2:] if c[:2] in ("sh", "sz", "bj") else c
+    if bare.startswith(("300", "301", "302", "688", "689")):
+        return 20.0
+    return 10.0
+
+
+def _rows_to_dicts(cur) -> List[Dict[str, Any]]:
+    """cursor 结果统一转 dict 列表（SQLite tuple / MySQL DictCursor 都兼容）。"""
+    rows = cur.fetchall() or []
+    cols: List[str] = []
+    try:
+        desc = getattr(cur, "description", None)
+        if desc is None:
+            desc = getattr(getattr(cur, "_c", None), "description", None)
+        cols = [d[0] for d in (desc or [])]
+    except Exception:
+        pass
+    out = []
+    for r in rows:
+        if isinstance(r, dict):
+            out.append(r)
+        elif cols:
+            out.append(dict(zip(cols, r)))
+    return out
+
+
+def _local_snapshot() -> Dict[str, Any]:
+    """全市场实时快照：优先取服务内存里的 MARKET 缓存（零网络、180s 新鲜），
+    独立进程/未预热时回退 quote_tencent。"""
+    import sys as _sys
+    if "app" in _sys.modules:
+        try:
+            _app = _sys.modules["app"]
+            rows = getattr(getattr(_app, "MARKET", None), "rows", None) or []
+            if rows:
+                return {r.get("code"): r for r in rows
+                        if isinstance(r, dict) and r.get("code")}
+        except Exception:
+            pass
+    import datasource as ds
+    try:
+        codes = sorted(ds._a_share_codes() or [])
+        if not codes:
+            return {}
+        return ds.quote_tencent(codes) or {}
+    except Exception:
+        return {}
+
+
+def _changedist_local() -> Dict[str, Any]:
+    """westock.changedist 的本地兜底：用全市场实时快照统计涨跌家数与涨停/跌停。"""
+    now = time.time()
+    if _LOCAL_CD_CACHE["val"] and now - _LOCAL_CD_CACHE["at"] < 60:
+        return dict(_LOCAL_CD_CACHE["val"])
+    q = _local_snapshot()
+    if not q:
+        return {}
+    up = down = flat = ul = dl = suspend = 0
+    amount_wan = 0.0
+    vol_sum = 0.0
+    for code, d in q.items():
+        if not isinstance(d, dict):
+            continue
+        try:
+            amt = float(d.get("amount") or 0)
+            if amt > 0:
+                amount_wan += amt
+            vol_sum += float(d.get("volume") or 0)
+        except (TypeError, ValueError):
+            pass
+        cp = d.get("change_pct")
+        if cp is None:
+            suspend += 1
+            continue
+        try:
+            cp = float(cp)
+        except (TypeError, ValueError):
+            suspend += 1
+            continue
+        if cp > 0:
+            up += 1
+        elif cp < 0:
+            down += 1
+        else:
+            flat += 1
+        lim = _limit_pct(code)
+        if cp >= lim - 0.2:
+            ul += 1
+        elif cp <= -(lim - 0.2):
+            dl += 1
+    total = up + down
+    out: Dict[str, Any] = {
+        "up": up, "down": down, "flat": flat, "suspend": suspend,
+        "up_limit": ul, "down_limit": dl,
+        "up_ratio": round(up / total * 100) if total else 0,
+        "sections": [],
+        "turnover_yi": round(amount_wan / 10000.0, 1) if amount_wan else None,
+        "turnover_delta_yi": None,
+    }
+    # 成交额环比：用日线库最近交易日全市场成交量比估算上一交易日成交额
+    try:
+        import datetime as _dt
+        import store as _st
+        cur = _st._conn().execute(
+            "SELECT date, SUM(volume) AS v FROM daily_bars "
+            "GROUP BY date ORDER BY date DESC LIMIT 2")
+        rs = _rows_to_dicts(cur)
+        if rs and out.get("turnover_yi") and vol_sum > 0:
+            today_s = _dt.date.today().isoformat()
+            d0 = str(rs[0].get("date") or "")
+            v0 = float(rs[0].get("v") or 0)
+            v1 = float(rs[1].get("v") or 0) if len(rs) > 1 else 0.0
+            prev = None
+            if d0 and d0 < today_s and v0 > 0 and vol_sum < v0 * 0.98:
+                # 盘中：日线最新日是上一交易日，实时成交量还没走完
+                prev = out["turnover_yi"] * (v0 / vol_sum)
+            elif v0 > 0 and v1 > 0:
+                # 收盘后 / 周末：日线最新日即当日快照，与前一日比
+                prev = out["turnover_yi"] * (v1 / v0)
+            if prev is not None:
+                out["turnover_delta_yi"] = round(out["turnover_yi"] - prev, 1)
+    except Exception:
+        pass
+    _LOCAL_CD_CACHE["at"] = now
+    _LOCAL_CD_CACHE["val"] = out
+    return dict(out)
+
+
+def _market_overview_local() -> Dict[str, Any]:
+    """本地 13 维市场画像兜底。
+
+    westock CLI 不可用时，基于本地日线库（3800 只 × 250 日）、上证指数 K 线、
+    全市场实时快照（PE 中位数）与行业板块排行，按真实数据计算 13 个维度的
+    1~5 分（1=最冷，5=最热），每个维度的计算依据写进 status。
+    口径是本地量化画像，不等同于西财 13 维原始模型，但同量纲、可解释。
+    """
+    now = time.time()
+    if _LOCAL_OV_CACHE["val"] and now - _LOCAL_OV_CACHE["at"] < _LOCAL_TTL:
+        return dict(_LOCAL_OV_CACHE["val"])
+    import datetime as _dt
+    import store as _st
+    import datasource as ds
+
+    dims: List[Dict[str, Any]] = []
+
+    def add(name: str, val, status: str = "") -> None:
+        if val is None:
+            return
+        dims.append({"name": name,
+                     "score": round(max(1.0, min(5.0, float(val))), 1),
+                     "status": status})
+
+    # ---- 日线库：最近 26 个交易日全市场 ----
+    dates: List[str] = []
+    bars: Dict[str, List[tuple]] = {}
+    try:
+        c = _st._conn()
+        rs = _rows_to_dicts(c.execute(
+            "SELECT DISTINCT date FROM daily_bars ORDER BY date DESC LIMIT 26"))
+        dates = sorted(str(r.get("date") or "") for r in rs if r.get("date"))
+        if dates:
+            start = dates[0]
+            rs2 = _rows_to_dicts(c.execute(
+                "SELECT code, date, close, volume FROM daily_bars "
+                "WHERE date >= '" + start + "' ORDER BY code, date"))
+            for r in rs2:
+                code = str(r.get("code") or "")
+                if not code:
+                    continue
+                try:
+                    cl = float(r.get("close") or 0)
+                    vv = float(r.get("volume") or 0)
+                except (TypeError, ValueError):
+                    continue
+                bars.setdefault(code, []).append((str(r.get("date") or ""), cl, vv))
+    except Exception:
+        bars = {}
+
+    last_date = dates[-1] if dates else ""
+    vol_by_date: Dict[str, float] = {}
+    adv = dec = ul = dl = above20 = tot20 = 0
+    for code, arr in bars.items():
+        for d, _cl, vv in arr:
+            vol_by_date[d] = vol_by_date.get(d, 0.0) + vv
+        if len(arr) >= 2:
+            prev_c, last_c = arr[-2][1], arr[-1][1]
+            if prev_c > 0:
+                pct = (last_c / prev_c - 1) * 100
+                if pct > 0:
+                    adv += 1
+                elif pct < 0:
+                    dec += 1
+                lim = _limit_pct(code)
+                if pct >= lim - 0.3:
+                    ul += 1
+                elif pct <= -(lim - 0.3):
+                    dl += 1
+        if len(arr) >= 20:
+            ma20 = sum(x[1] for x in arr[-20:]) / 20.0
+            if ma20 > 0:
+                tot20 += 1
+                if arr[-1][1] > ma20:
+                    above20 += 1
+
+    # 量能比：最新交易日全市场成交量 / 前 20 日均量
+    vol_ratio = None
+    if len(dates) >= 2 and last_date:
+        today_v = vol_by_date.get(last_date, 0.0)
+        prev_dates = dates[:-1][-20:]
+        avg_v = sum(vol_by_date.get(d, 0.0) for d in prev_dates) / max(len(prev_dates), 1)
+        if avg_v > 0:
+            vol_ratio = today_v / avg_v
+
+    # ---- 指数 K 线（上证）----
+    def _idx(code: str, n: int = 260) -> List[float]:
+        try:
+            ks = ds.get_kline(code, "1d", n, use_cache=True) or []
+            return [float(k.get("close") or 0) for k in ks if k.get("close")]
+        except Exception:
+            return []
+
+    closes = _idx("sh000001", 260)
+
+    def _ma(vals: List[float], n: int):
+        return sum(vals[-n:]) / n if len(vals) >= n else None
+
+    rsi14 = None
+    if len(closes) >= 15:
+        diffs = [closes[i] - closes[i - 1] for i in range(1, len(closes))][-14:]
+        g = sum(x for x in diffs if x > 0) / 14.0
+        l = -sum(x for x in diffs if x < 0) / 14.0
+        if g + l > 0:
+            rsi14 = g / (g + l) * 100.0
+
+    ma5, ma20, ma60, ma120 = _ma(closes, 5), _ma(closes, 20), _ma(closes, 60), _ma(closes, 120)
+    last_close = closes[-1] if closes else None
+    dev120 = (last_close / ma120 - 1) * 100 if last_close and ma120 else None
+    ma60_prev = sum(closes[-80:-20]) / 60.0 if len(closes) >= 80 else None
+    slope60 = (ma60 / ma60_prev - 1) * 100 if ma60 and ma60_prev else None
+    dev_short = (ma5 / ma20 - 1) * 100 if ma5 and ma20 else None
+    ret5 = (closes[-1] / closes[-6] - 1) * 100 if len(closes) >= 6 else None
+
+    def _ret20(code: str):
+        cs = _idx(code, 30)
+        if len(cs) >= 21 and cs[-21] > 0:
+            return (cs[-1] / cs[-21] - 1) * 100
+        return None
+
+    hs300_r20 = _ret20("sh000300")
+    cyb_r20 = _ret20("sz399006")
+    zz1000_r20 = _ret20("sh000852")
+    style_diff = (hs300_r20 - cyb_r20) if (hs300_r20 is not None and cyb_r20 is not None) else None
+    size_diff = (hs300_r20 - zz1000_r20) if (hs300_r20 is not None and zz1000_r20 is not None) else None
+
+    # ---- 行业板块 ----
+    boards: List[Dict[str, Any]] = []
+    try:
+        boards = sector_rank(30) or []
+    except Exception:
+        boards = []
+    board_width = None
+    rot = None
+    up_b = 0
+    if boards:
+        chg = [float(b.get("change_pct") or 0) for b in boards]
+        up_b = sum(1 for x in chg if x > 0)
+        board_width = up_b / len(chg) * 100.0
+        srt = sorted(chg, reverse=True)
+        k = max(1, min(5, len(srt) // 5))
+        rot = sum(srt[:k]) / k - sum(srt[-k:]) / k
+
+    # ---- 全市场 PE 中位数 ----
+    pe_med = None
+    q = _local_snapshot()
+    if q:
+        pes = []
+        for d in q.values():
+            if not isinstance(d, dict):
+                continue
+            try:
+                pe = float(d.get("pe") or 0)
+            except (TypeError, ValueError):
+                continue
+            if 0 < pe < 500:
+                pes.append(pe)
+        if len(pes) >= 100:
+            pes.sort()
+            pe_med = pes[len(pes) // 2]
+
+    # ---- 13 维映射（1~5，1=最冷，5=最热）----
+    add("估值水平", _seg(pe_med, [(10, 1), (15, 1.8), (22, 2.6), (30, 3.4), (45, 4.3), (60, 5)]),
+        f"全市场 PE 中位数 {pe_med:.1f}" if pe_med else "")
+    add("成交量能", _seg(vol_ratio, [(0.5, 1), (0.8, 2), (1.0, 3), (1.3, 4), (1.6, 5)]),
+        f"全市场量能/20日均量 {vol_ratio:.2f}" if vol_ratio else "")
+    add("情绪指标", _seg(ul, [(0, 1), (20, 2), (40, 3), (60, 4), (90, 5)]),
+        f"涨停 {ul} 家 / 跌停 {dl} 家")
+    add("个股宽度", _seg(above20 / tot20 * 100 if tot20 else None,
+                     [(15, 1), (30, 2), (45, 3), (60, 4), (75, 5)]),
+        f"站上 20 日线 {above20}/{tot20}" if tot20 else "")
+    add("板块宽度", _seg(board_width, [(15, 1), (30, 2), (45, 3), (60, 4), (75, 5)]),
+        f"上涨板块 {up_b}/{len(boards)}" if boards else "")
+    add("技术指标", _seg(rsi14, [(20, 1), (35, 2), (50, 3), (65, 4), (80, 5)]),
+        f"上证 RSI(14)={rsi14:.1f}" if rsi14 is not None else "")
+    add("中长期趋势方向", _seg(dev120, [(-12, 1), (-5, 2), (0, 3), (5, 4), (12, 5)]),
+        f"上证相对 MA120 {dev120:+.1f}%" if dev120 is not None else "")
+    add("中长期趋势强度", _seg(slope60, [(-4, 1), (-1.5, 2), (0, 3), (1.5, 4), (4, 5)]),
+        f"MA60 20 日斜率 {slope60:+.1f}%" if slope60 is not None else "")
+    add("短期趋势方向", _seg(dev_short, [(-5, 1), (-1.5, 2), (0, 3), (1.5, 4), (5, 5)]),
+        f"MA5/MA20 {dev_short:+.1f}%" if dev_short is not None else "")
+    add("短期趋势强度", _seg(ret5, [(-6, 1), (-2, 2), (0, 3), (2, 4), (6, 5)]),
+        f"上证近 5 日 {ret5:+.1f}%" if ret5 is not None else "")
+    add("行业轮动", _seg(rot, [(0.3, 1), (1, 2), (2, 3), (3.5, 4), (6, 5)]),
+        f"行业前5-后5涨幅差 {rot:.1f}pp" if rot is not None else "")
+    add("风格轮动", _seg(abs(style_diff) if style_diff is not None else None,
+                     [(0.5, 1), (1.5, 2), (3, 3), (5, 4), (8, 5)]),
+        f"沪深300-创业板 20日收益差 {style_diff:+.1f}pp" if style_diff is not None else "")
+    add("大小盘轮动", _seg(size_diff, [(-6, 1), (-2, 2), (0, 3), (2, 4), (6, 5)]),
+        f"沪深300-中证1000 20日收益差 {size_diff:+.1f}pp" if size_diff is not None else "")
+
+    if not dims:
+        return {}
+    raw = sum(d["score"] for d in dims)
+    adj = round(raw / (5.0 * len(dims)) * 60.0, 1)
+    today = _dt.date.today().isoformat()
+    out = {
+        "date": last_date,
+        "request_date": today,
+        "stale": bool(last_date and last_date < today),
+        "raw_score": round(raw, 1),
+        "adj_score": adj,
+        "dims": dims,
+        "local": True,
+    }
+    _LOCAL_OV_CACHE["at"] = now
+    _LOCAL_OV_CACHE["val"] = out
+    return dict(out)
+
 
 def market_overview() -> Dict[str, Any]:
     """A 股市场总览：13 维评分 + 总评。"""
     out = _query(["market-overview"], "mktov", "realtime")
     if not out:
-        return {}
+        return _market_overview_local()
     clean = _ANSI_RE.sub("", out)
     dims = []
     for r in parse_table(out):
@@ -513,7 +879,7 @@ def changedist() -> Dict[str, Any]:
     """沪深 A 股涨跌分布。"""
     out = _query(["changedist"], "chgdist", "realtime")
     if not out:
-        return {}
+        return _changedist_local()
     rows = parse_table(out)
     if not rows:
         return {}
@@ -733,10 +1099,14 @@ def lhb_em(date: str = "", limit: int = 30) -> Dict[str, Any]:
 
 
 def sector_rank(limit: int = 25) -> List[Dict[str, Any]]:
-    """全市场板块（行业）行情榜，带主力净流入与领涨股。"""
+    """全市场板块（行业）行情榜，带主力净流入与领涨股。
+
+    westock CLI 不可用时回退腾讯行业板块排行（proxy.finance.qq.com），
+    保证题材雷达 / 行业行情榜在云端沙箱仍能取到数据。
+    """
     out = _query(["sector", "ranking"], "sectrank", "realtime")
     if not out:
-        return []
+        return _sector_rank_tencent(limit)
     items = []
     for r in parse_table(out)[:limit]:
         name = (r.get("name") or "").strip()
@@ -753,6 +1123,39 @@ def sector_rank(limit: int = 25) -> List[Dict[str, Any]]:
             "turnover_rate": _f(r.get("turnoverRate")),
             "up_count": (r.get("upCount") or ""),
             "leader": (r.get("leader") or "").strip(),
+        })
+    return items
+
+
+def _sector_rank_tencent(limit: int = 25) -> List[Dict[str, Any]]:
+    """腾讯行业板块排行兜底（字段口径与 westock.sector_rank 对齐）。"""
+    import requests
+    try:
+        url = ("https://proxy.finance.qq.com/cgi/cgi-bin/rank/pt/getRank"
+               "?board_type=hy&sort_type=price&direct=down&offset=0"
+               f"&count={max(int(limit), 10)}")
+        resp = requests.get(url, timeout=8)
+        data = (resp.json() or {}).get("data") or {}
+        rows = data.get("rank_list") or []
+    except Exception:
+        return []
+    items = []
+    for r in rows[:limit]:
+        name = (r.get("name") or "").strip()
+        if not name:
+            continue
+        leader = r.get("lzg") or {}
+        items.append({
+            "code": r.get("code", ""),
+            "name": name,
+            "change_pct": _f(r.get("zdf")),
+            "main_net": _f(r.get("zljlr")),
+            "main_net_5d": _f(r.get("zljlr_d5")),
+            "main_net_20d": _f(r.get("zljlr_d20")),
+            "turnover": _f(r.get("turnover")),
+            "turnover_rate": _f(r.get("hsl")),
+            "up_count": (r.get("zgb") or ""),
+            "leader": (leader.get("name") or "").strip(),
         })
     return items
 
