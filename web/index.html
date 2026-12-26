@@ -4167,6 +4167,7 @@ body.side-mini .side-btn .s-lb{display:none}
               <button class="btn" data-adm="aiusage">📈 AI 用量</button>
               <button class="btn" data-adm="access">🔒 登录权限</button>
               <button class="btn" data-adm="bars">🗄️ 数据落库</button>
+              <button class="btn" data-adm="schedule">⏰ 自动更新</button>
               <button class="btn" data-adm="database">🛠️ 数据库</button>
               <button class="btn" data-adm="modules">🧩 模块状态</button>
               <button class="btn" data-adm="services">🧹 缓存管理</button>
@@ -7442,6 +7443,9 @@ var ADMIN_TABS = [
         '注意<b>「哪些模块要求登录」不在这里</b>，在旁边的「🔒 登录权限」面板。'},
   {key:'bars', name:'数据落库', emo:'🗄️',
    desc:'日线覆盖率、同步进度、失败清单（含原因，可跳个股）；一键触发全市场补数据（250 根），后台线程跑并实时进度，同一时刻只允许一个任务。'},
+  {key:'schedule', name:'自动更新', emo:'⏰',
+   desc:'交易日自动更新中心（单一时间表，12 个模块）：盘前全球信号/国家队早间补数、午间补抓、收盘后 ETF 资金流 / 日线落库 / 连板梯队 / 舆情对账 / 每日复盘 / 国家队收盘刷新 / 策略体检 / 牛熊温度 / 舆情巡检。' +
+        '每个模块可改执行时间、启停、立即执行、还原默认；到点自动触发，失败或上游未发布在窗口内按间隔自动重试，成功一次当天不再重复。时间存 meta（sched.&lt;id&gt;.at），改完立即生效。'},
   {key:'database', name:'数据库', emo:'🛠️',
    desc:'数据库体积画像：主库 / WAL / SHM 分别多大、页统计与可回收空间、磁盘余量；各表行数与占用（含索引 TOP5）。WAL 可一键落盘（默认不阻塞，也可截断收回文件）——曾出现 228MB 僵死，靠这个面板一眼看出来。'},
   {key:'modules', name:'模块状态', emo:'🧩',
@@ -7520,7 +7524,7 @@ function loadAdmin(force){
   var fns = {
     overview: admOverview, users: admUsers, config: admConfig,
     llm: admLlm, aiusage: admAiUsage, userdata: admUserData, newfeat: admNewFeat,
-    bars: admBars, database: admDatabase, modules: admModules,
+    bars: admBars, schedule: admSchedule, database: admDatabase, modules: admModules,
     services: admServices, evalcache: admEvalCache, backup: admBackup, logs: admLogs,
     access: admAccess, sectoraudit: admSectorAudit, sectorverify: admSectorVerify
   };
@@ -8800,6 +8804,142 @@ function admPollSync(){
       }
     }).catch(function(){ clearInterval(admState.poll); admState.poll = null; });
   }, 2000);
+}
+
+/* ---------- 交易日自动更新中心 ---------- */
+/* 一张表看全 12 个模块在交易日的自动刷新时间：可改时间、启停、立即执行、还原默认。
+   后端单一来源 server/schedule_center.py；时间存 meta（sched.<id>.at），改完立即生效。 */
+var admSchedPoll = null;
+function admSchedule(el){
+  admApi('/schedule').then(function(d){
+    admState.loaded.schedule = 1;
+    renderAdmSchedule(el, d);
+  }).catch(function(e){ die(el, '读取失败：' + errText(e)); });
+}
+function renderAdmSchedule(el, d){
+  var jobs = d.jobs || [];
+  var sum = d.summary || {};
+  function phaseCls(p){
+    if(p === 'done' || p === 'skip' || p === 'running') return 'up';
+    if(p === 'fail' || p === 'missed') return 'down';
+    if(p === 'pending' || p === 'due') return 'warn';
+    return 'tx3';
+  }
+  function phaseDot(p){
+    return ({done:'✅', skip:'⏭', running:'⏳', due:'▶', wait:'🕘', pending:'⏳',
+             fail:'⚠', missed:'✖', off:'⏸', nontrading:'🌙'}[p] || '·');
+  }
+  var h = '<div class="card"><div class="card-h"><h2>⏰ 交易日自动更新</h2>' +
+    '<div class="meta">' + esc(d.now || '') + ' · ' + esc(d.timezone || '') + '</div></div><div class="card-b">';
+  h += '<div class="verdict">' +
+    '<div class="vbox"><div class="lb">今天</div><div class="vl ' + (d.trading_day ? 'up' : '') + '" style="font-size:15px">' +
+      esc(d.today || '—') + ' · ' + (d.trading_day ? '交易日' : '非交易日') + '</div>' +
+      '<div class="sub">' + (d.trading_day ? '按时间表自动触发' : '全部任务跳过，次日恢复') + '</div></div>' +
+    '<div class="vbox"><div class="lb">调度中心</div><div class="vl ' + (d.managed ? 'up' : 'down') + '" style="font-size:15px">' +
+      (d.managed ? '运行中' : '未运行') + '</div><div class="sub">每 20 秒巡检一次</div></div>' +
+    '<div class="vbox"><div class="lb">今日已完成</div><div class="vl" style="font-size:15px">' +
+      (sum.done_today || 0) + ' / ' + (sum.total || 0) + '</div><div class="sub">启用 ' + (sum.enabled || 0) + ' 项</div></div>' +
+    '<div class="vbox"><div class="lb">盘中实时</div><div class="vl" style="font-size:14px">按 TTL 自动</div><div class="sub">快照 3s / 股票池 3min</div></div>' +
+    '</div>';
+  h += '<div class="admtip" style="margin-top:6px">' + esc(d.intraday_note || '') + '</div>';
+  h += '<div class="admtip" style="margin-top:8px">每个模块到点自动执行；失败或上游未发布时在窗口内按间隔自动重试；' +
+       '时间可直接在表里改（存 meta，立即生效），早于模块允许的最早时间会被拒绝；成功一次后当天不再重复触发。</div>';
+  h += '</div></div>';
+
+  h += '<div class="card"><div class="card-h"><h2>模块时间表</h2>' +
+       '<div class="meta">共 ' + jobs.length + ' 个模块 · 时间可直接修改</div></div><div class="card-b np">';
+  h += '<div class="tblw"><table class="tbl"><thead><tr>' +
+       '<th style="min-width:220px">模块</th><th style="width:130px">交易日执行时间</th>' +
+       '<th style="width:110px">重试窗口</th><th style="min-width:150px">今日状态</th>' +
+       '<th style="min-width:230px">上次结果</th><th style="width:200px">操作</th></tr></thead><tbody>';
+  jobs.forEach(function(j){
+    h += '<tr>' +
+      '<td><b>' + esc(j.name) + '</b>' +
+        '<div class="sub" style="font-size:11px;color:var(--tx3)">' + esc(j.group || '') +
+        (j.desc ? ' · ' + esc(j.desc) : '') + '</div></td>' +
+      '<td><input type="time" value="' + esc(j.at) + '" data-sat="' + esc(j.id) + '"' +
+        ' style="width:96px;background:var(--bg2);color:var(--tx);border:1px solid var(--line);border-radius:6px;padding:3px 6px"' +
+        (j.enabled ? '' : ' disabled') + '>' +
+        (j.custom ? '<div class="sub" style="font-size:11px;color:var(--warn-on)">默认 ' + esc(j.default_at) + '</div>' : '') + '</td>' +
+      '<td style="font-size:12px">+' + j.window + ' 分钟<div class="sub" style="font-size:11px;color:var(--tx3)">每 ' + j.retry + ' 分钟重试</div></td>' +
+      '<td><span style="color:var(--' + phaseCls(j.phase) + ');font-weight:600">' +
+        phaseDot(j.phase) + ' ' + esc(j.phase_text) + '</span>' +
+        '<div class="sub" style="font-size:11px;color:var(--tx3)">下次 ' + esc(j.enabled ? j.next : '—') + '</div></td>' +
+      '<td style="font-size:11px;color:var(--tx2);max-width:320px;word-break:break-all">' + esc(j.last_result || '—') + '</td>' +
+      '<td><button class="btn" style="padding:2px 8px;font-size:11px" data-srun="' + esc(j.id) + '"' +
+        (j.running ? ' disabled' : '') + '>' + (j.running ? '运行中…' : '▶ 立即执行') + '</button> ' +
+        '<button class="btn" style="padding:2px 8px;font-size:11px" data-stog="' + esc(j.id) + '" data-on="' + (j.enabled ? '1' : '0') + '">' +
+        (j.enabled ? '停用' : '启用') + '</button>' +
+        ((j.custom || !j.enabled) ? ' <button class="btn" style="padding:2px 8px;font-size:11px" data-srst="' + esc(j.id) + '">还原</button>' : '') +
+      '</td></tr>';
+  });
+  h += '</tbody></table></div>';
+  h += '<div style="padding:10px 16px 14px;font-size:12px;color:var(--tx3);line-height:1.7">' +
+       '窗口：到点后多少分钟内仍算可执行/可重试（超时记「已错过」，次日重新开始）。' +
+       '「立即执行」不等定时，成功后同样记今日已完成；非交易日或上游未发布的任务会显示跳过/待发布原因。</div>';
+  h += '</div></div>';
+  el.innerHTML = h;
+
+  el.querySelectorAll('[data-sat]').forEach(function(inp){
+    inp.onchange = function(){
+      var v = inp.value; if(!v) return;
+      admApi('/schedule/' + encodeURIComponent(inp.dataset.sat), {
+        method:'PUT', headers:{'Content-Type':'application/json'},
+        body: JSON.stringify({at: v})
+      }).then(function(s){
+        wtToast('已改为 ' + v);
+        renderAdmSchedule(el, s);
+      }).catch(function(e){
+        alert('修改失败：' + errText(e));
+        loadAdmin(true);
+      });
+    };
+  });
+  el.querySelectorAll('[data-srun]').forEach(function(b){
+    b.onclick = function(){
+      b.disabled = true; b.textContent = '已提交…';
+      admApi('/schedule/' + encodeURIComponent(b.dataset.srun) + '/run', {method:'POST'})
+        .then(function(r){
+          if(!r.ok){ wtToast(r.note || '未能启动'); b.disabled = false; b.textContent = '▶ 立即执行'; return; }
+          wtToast(r.note || '已在后台开始');
+          setTimeout(function(){ if(admState.cur === 'schedule') loadAdmin(true); }, 1200);
+        }).catch(function(e){
+          alert('执行失败：' + errText(e));
+          b.disabled = false; b.textContent = '▶ 立即执行';
+        });
+    };
+  });
+  el.querySelectorAll('[data-stog]').forEach(function(b){
+    b.onclick = function(){
+      var on = b.dataset.on === '1';
+      admApi('/schedule/' + encodeURIComponent(b.dataset.stog), {
+        method:'PUT', headers:{'Content-Type':'application/json'},
+        body: JSON.stringify({enabled: !on})
+      }).then(function(s){
+        wtToast(on ? '已停用' : '已启用');
+        renderAdmSchedule(el, s);
+      }).catch(function(e){ alert('设置失败：' + errText(e)); });
+    };
+  });
+  el.querySelectorAll('[data-srst]').forEach(function(b){
+    b.onclick = function(){
+      admApi('/schedule/' + encodeURIComponent(b.dataset.srst), {method:'DELETE'})
+        .then(function(s){ wtToast('已还原默认'); renderAdmSchedule(el, s); })
+        .catch(function(e){ alert('还原失败：' + errText(e)); });
+    };
+  });
+  if(admSchedPoll){ clearInterval(admSchedPoll); admSchedPoll = null; }
+  if(jobs.some(function(j){ return j.running; })){
+    admSchedPoll = setInterval(function(){
+      if(admState.cur !== 'schedule'){ clearInterval(admSchedPoll); admSchedPoll = null; return; }
+      // 用户正在改时间时不重绘，避免把输入框冲掉
+      var ae = document.activeElement;
+      if(ae && ae.tagName === 'INPUT' && el.contains(ae)) return;
+      admApi('/schedule').then(function(s){
+        if(admState.cur === 'schedule') renderAdmSchedule(el, s);
+      }).catch(function(){});
+    }, 3000);
+  }
 }
 
 /* ---------- 策略体检缓存 ---------- */
