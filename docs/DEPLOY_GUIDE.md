@@ -9,11 +9,11 @@
    > https://github.com/jangviktor-web/NiuCap ，安装到在线应用。克隆后在项目根目录执行 `python3 scripts/deploy_wizard.py --yes` 一键点亮全部模块，完成后给我带 sharecode 的在线地址，并汇报全模块验收结果。
 3. 等它跑完（日线灌库约 15–30 分钟），拿到 `https://<应用ID>.app.workbuddy.cc/?sharecode=XXXX` 链接打开即可。
    ⚠️ 链接必须带 `?sharecode=`，去掉会 403。
-4. 首次登录后台后立刻改管理员密码。
+4. 首次登录：admin / 123456，登录后立刻在后台改掉。
 
 ## 方式二：自己电脑本地运行
 
-前提：装好 Python 3.10+（https://www.python.org/downloads/，安装时勾选 Add to PATH）。
+前提：装好 Python 3.10+（https://www.python.org/downloads/，安装时勾选 Add to PATH）。Windows 把下面命令里的 `python3` 换成 `python`。首次登录：admin / 123456，登录后立刻改。
 
 ```bash
 git clone https://github.com/jangviktor-web/NiuCap.git
