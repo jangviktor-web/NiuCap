@@ -16,7 +16,7 @@
 
 <br>
 
-<sub>⚠️ 2026-12 在线体验地址：<code>https://ab1dde4ffb5e275c5.app.workbuddy.host/?sharecode=UWKNLEYVZ2</code>（WorkBuddy 已启用访问凭据，裸链接不带 <code>?sharecode=</code> 会 403；<a href="#-部署教程一键发布到-workbuddy-云平台">原因见下</a>）</sub>
+<sub>⚠️ 2026-12 在线体验地址：<code>https://ab1dde4ffb5e275c5.app.workbuddy.host/?sharecode=UWKNLEYVZ2</code>（WorkBuddy 已启用访问凭据，裸链接不带 <code>?sharecode=</code> 会 403；<a href="docs/deploy-workbuddy.md">原因见下</a>）</sub>
 
 [![Gitee 仓库](https://img.shields.io/badge/Gitee-jangviktor%2Fniucap-C71D23.svg)](https://gitee.com/jangviktor/niucap)
 [![Version](https://img.shields.io/badge/version-v1.2.0-blue.svg)](CHANGELOG.md)
@@ -54,7 +54,7 @@
 <td align="center" width="25%">
 <b>☁️ 不想运维？云平台一键发布</b><br>
 <sub>零服务器，出分享链接</sub><br><br>
-<a href="#-部署教程一键发布到-workbuddy-云平台"><b>看教程 →</b></a>
+<a href="docs/deploy-workbuddy.md"><b>看教程 →</b></a>
 </td>
 <td align="center" width="25%">
 <b>🎯 先看它能干什么</b><br>
