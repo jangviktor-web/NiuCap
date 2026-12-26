@@ -906,6 +906,13 @@ def prewarm_schedule_state(days: int = 120, forward: int = 5) -> Dict[str, Any]:
 def start_daily_prewarm(days: int = 120, forward: int = 5) -> bool:
     """拉起每日预热调度线程（daemon）。重复调用只启动一次。"""
     global _pw_thread
+    try:
+        import schedule_center as _sc
+        if _sc.managed():
+            print("[eval-prewarm] 由自动更新中心接管，旧调度不启动")
+            return False
+    except Exception:
+        pass
     if _pw_thread is not None and _pw_thread.is_alive():
         return False
     _pw_stop.clear()
