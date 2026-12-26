@@ -900,17 +900,24 @@ _probe_cache: dict = {}      # 探测结果缓存（避免同一无效代码反�
 
 
 def _a_share_codes():
-    """A 股代码集合（缓存 1 小时）。取不到时返回 None 表示「无法判定」。"""
+    """A 股代码集合（缓存 1 小时）。eltdx 不可用时回退内置指数成分股池。"""
     now = time.time()
     if _codes_cache["set"] is not None and (now - _codes_cache["at"]) < 3600:
         return _codes_cache["set"]
     _e = _load_eltdx_source()
-    if _e is None:
-        return None
-    try:
-        s = set(_e.all_a_shares())
-    except Exception:
-        return None
+    s = set()
+    if _e is not None:
+        try:
+            s = set(_e.all_a_shares())
+        except Exception:
+            pass
+    if not s:
+        # eltdx 7709 连不上时用内置股票池兜底，避免市场体检等模块因代码表为空报错
+        try:
+            members, _ = load_pool()
+            s = {normalize(c) for c in members if c}
+        except Exception:
+            pass
     if not s:
         return None
     _codes_cache["set"] = s
