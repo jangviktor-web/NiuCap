@@ -1,0 +1,2027 @@
+diff --git a/server/app.py b/server/app.py
+index 5d92ed3..8ee9eb9 100644
+--- a/server/app.py
++++ b/server/app.py
+@@ -183,7 +183,7 @@ _BOOT_TS = time.time()
+ #: 后台落库任务的共享状态（同一时刻只允许一个任务，见 api_admin_bars_sync）
+ _SYNC_STATE: Dict[str, Any] = {"running": False, "started": 0.0, "finished": 0.0,
+                                "scope": "", "total": 0, "done": 0,
+-                               "ok_count": 0, "error": "", "note": ""}
++                               "ok_count": 0, "error": "", "note": "", "source": ""}
+ 
+ 
+ def _warm():
+@@ -295,6 +295,15 @@ def startup():
+             import review as _review
+             _review.build()
+             print("[review] 复盘预热完成")
++            # 统一自动更新中心接管后，复盘固化由时间表触发（默认 15:50），
++            # 旧的每小时巡检线程退出，避免两处同时 capture。
++            try:
++                import schedule_center as _sc
++                if _sc.managed():
++                    print("[review] 复盘固化由自动更新中心接管，旧定时循环退出")
++                    return
++            except Exception:
++                pass
+             # 2026-12-14 修复：旧实现每小时醒一次，落点约 :01。收盘阈值 15:05，
+             # 于是 15:01 那次判定「未收盘」→ 直接睡 3600s → 15:05-16:01 整整
+             # 56 分钟没有当日记录。这期间任何 /api/review 都会走到 capture() 的
+@@ -324,6 +333,9 @@ def startup():
+         time.sleep(30)
+         while True:
+             try:
++                import schedule_center as _sc
++                if _sc.managed():
++                    return                  # 已由自动更新中心接管（etf_flow 任务）
+                 import etf_flow as _ef
+                 rec = _ef.collect()
+                 if rec:
+@@ -348,6 +360,9 @@ def startup():
+         time.sleep(5)
+         while True:
+             try:
++                import schedule_center as _sc
++                if _sc.managed():
++                    return                  # 已由自动更新中心接管（national_* 任务）
+                 import national_team as _nt
+                 morning = _nt.in_morning_window()
+                 probe = _nt.in_gap_probe_window()
+@@ -382,6 +397,9 @@ def startup():
+         time.sleep(5)                       # 等 store/配置就绪即可，行情池由后台线程自己拉
+         while True:
+             try:
++                import schedule_center as _sc
++                if _sc.managed():
++                    return                  # 已由自动更新中心接管（limitup 任务）
+                 import limitup as _lp
+                 if _lp.warm_up_if_due():
+                     print("[limitup] 收盘预热已触发（后台计算连板）")
+@@ -440,6 +458,14 @@ def startup():
+     except Exception as e:
+         print(f"[history] 缓冲预热失败（将从实时流重新积累）：{e}")
+ 
++    # 交易日自动更新中心：统一时间表（12 个模块）+ 自动触发。
++    # 必须最先启动：后面的旧 daemon 调度检测到 managed() 后自动让位，避免重复触发。
++    try:
++        import schedule_center as _sc
++        _sc.start()
++    except Exception as e:
++        print(f"[schedule] 自动更新中心启动失败（回落到各模块旧调度）：{e}")
++
+     # 日线落库每日调度（开关默认关，由 config 控制；开启后无需重启）
+     try:
+         import scheduler as _sch
+@@ -5044,7 +5070,17 @@ def api_admin_bars_sync(request: Request, payload: Dict[str, Any] = Body(default
+                 return
+             _SYNC_STATE["gate"] = gate_r["reason"]
+             _SYNC_STATE["total"] = len(codes)
+-            res = sb.sync_via_eltdx(codes, count, workers=6, limit=limit)
++            try:
++                res = sb.sync_via_eltdx(codes, count, workers=6, limit=limit)
++                _SYNC_STATE["source"] = "eltdx"
++            except Exception as _e:
++                # 云端沙箱连不上通达信 7709 时，管理页「开始同步」不能整天失败：
++                # 与 scheduler._do_sync 同一策略，回落腾讯逐只源（带增量预筛）。
++                print(f"[sync-bars] eltdx 不可用（{type(_e).__name__}: {_e}），回落腾讯源")
++                import scheduler as _sch
++                res = _sch._sync_via_tencent(
++                    sb, codes[:limit] if limit else codes, count, workers=8)
++                _SYNC_STATE["source"] = "tencent"
+             _SYNC_STATE["ok_count"] = res[0] if isinstance(res, tuple) else 0
+             # 落库完成后的固定动作（与每日定时 run_now 同款）：
+             # 1) 重载内存历史引擎——否则体检/选股一直用旧数据直到重启；
+@@ -5115,6 +5151,56 @@ def api_admin_bars_schedule_run(request: Request, payload: Dict[str, Any] = Body
+     return {"ok": True, "running": True, "note": "已在后台开始"}
+ 
+ 
++# ---------------------------------------------------------------- 自动更新中心
++# 交易日各模块的自动刷新时间表（单一来源 server/schedule_center.py）：
++# 查看 / 改时间与开关 / 立即执行 / 还原默认。全部仅管理员可操作。
++
++@app.get("/api/admin/schedule")
++def api_admin_schedule(request: Request):
++    """自动更新中心全量状态：交易日判定、每个模块的时间/窗口/今日状态/上次结果。"""
++    _require_admin(request)
++    import schedule_center as sc
++    return sc.state()
++
++
++@app.put("/api/admin/schedule/{jid}")
++def api_admin_schedule_set(jid: str, request: Request,
++                           payload: Dict[str, Any] = Body(default={})):
++    """改某个模块的执行时间（at=HH:MM）或开关（enabled=true/false），立即生效。"""
++    _require_admin(request)
++    import schedule_center as sc
++    at = payload.get("at") if "at" in payload else None
++    enabled = payload.get("enabled") if "enabled" in payload else None
++    try:
++        return sc.configure(jid, at=at, enabled=enabled)
++    except KeyError as e:
++        raise HTTPException(404, str(e).strip("'"))
++    except ValueError as e:
++        raise HTTPException(400, str(e))
++
++
++@app.delete("/api/admin/schedule/{jid}")
++def api_admin_schedule_reset(jid: str, request: Request):
++    """还原某模块的时间与开关到默认值。"""
++    _require_admin(request)
++    import schedule_center as sc
++    try:
++        return sc.reset(jid)
++    except KeyError as e:
++        raise HTTPException(404, str(e).strip("'"))
++
++
++@app.post("/api/admin/schedule/{jid}/run")
++def api_admin_schedule_run(jid: str, request: Request):
++    """不等定时，立即在后台执行一次该模块（成功会记今日已完成，不再自动重复）。"""
++    _require_admin(request)
++    import schedule_center as sc
++    try:
++        return sc.trigger(jid)
++    except KeyError as e:
++        raise HTTPException(404, str(e).strip("'"))
++
++
+ # ---------------------------------------------------------------- 巡检与日志
+ 
+ @app.get("/api/admin/health")
+diff --git a/server/bullbear.py b/server/bullbear.py
+index f356438..9c93efb 100644
+--- a/server/bullbear.py
++++ b/server/bullbear.py
+@@ -808,6 +808,13 @@ def start_daily() -> bool:
+     启动时先补跑一次：白天重启/窗口内重启不丢当天的落库机会。
+     """
+     global _bb_thread
++    try:
++        import schedule_center as _sc
++        if _sc.managed():
++            print("[bullbear] 由自动更新中心接管，旧调度不启动")
++            return False
++    except Exception:
++        pass
+     if _bb_thread is not None and _bb_thread.is_alive():
+         return False
+     _bb_stop.clear()
+diff --git a/server/config.py b/server/config.py
+index a4bc3d3..a472039 100644
+--- a/server/config.py
++++ b/server/config.py
+@@ -35,11 +35,12 @@ _REGISTRY: List[Tuple[str, str, str, Any, str]] = [
+     ("TICK_SCAN_COUNT", "全市场扫描 · 取样K线根数", "int", 120,
+      "条件选股/异动扫描每只股票取多少根K线算指标。加大更准但更慢。"),
+     ("TICK_SYNC_BARS_AUTO", "日线落库 · 每天自动", "bool", False,
+-     "开启后服务会每天定时把全市场日线写入数据库。改动即时生效，无需重启。"),
++     "旧版独立开关：开启后由 scheduler 自己定时落库。"
++     "统一自动更新中心（后台「自动更新」面板）运行时以该面板的 bars 任务为准，此项自动让位。"),
+     ("TICK_SYNC_BARS_AT", "日线落库 · 执行时间", "time", "15:30",
+      "24 小时制 HH:MM。注意 A 股 15:00 收盘、盘后结算需要时间，"
+      "15:30 执行时当日 K 线可能不完整；写入按 (代码,日期) 幂等覆盖，"
+-     "次日再跑会修正，不会累积脏数据。"),
++     "次日再跑会修正，不会累积脏数据。统一自动更新中心运行时以「自动更新」面板为准。"),
+     ("TICK_SYNC_BARS_COUNT", "日线落库 · 每只根数", "int", 250,
+      "每次同步每只股票拉多少根日线（250 ≈ 1 年）。加大首次会更慢。"),
+     ("TICK_SYNC_BARS_SCOPE", "日线落库 · 股票池", "scope", "all",
+@@ -49,11 +50,12 @@ _REGISTRY: List[Tuple[str, str, str, Any, str]] = [
+     ("TICK_GLOBAL_SIGNAL_AT", "全球信号 · 早盘抓取时间", "time", "09:15",
+      "24 小时制 HH:MM。默认 09:15（集合竞价开始时），抓完约 85 秒，"
+      "赶在 09:30 开盘前把美盘隔夜消息的中文摘要备好。"
+-     "抓取走后台 daemon 线程，不占用任何请求。"),
++     "抓取走后台 daemon 线程，不占用任何请求。统一自动更新中心运行时以「自动更新」面板的 global_am 为准。"),
+     ("TICK_GLOBAL_SIGNAL_AT_PM", "全球信号 · 午间补抓时间", "time", "12:45",
+      "24 小时制 HH:MM，午间休市时补一次（默认 12:45，下午 13:00 开盘前 15 分钟）。"
+      "用于覆盖上午才出的海外消息（美联储突发讲话 / OPEC 紧急会议 / 盘前财报），"
+-     "这类不在早盘那次的时间窗里。设为 00:00 可关掉午间这次。"),
++     "这类不在早盘那次的时间窗里。设为 00:00 可关掉午间这次。"
++     "统一自动更新中心运行时以「自动更新」面板的 global_pm 为准。"),
+     ("TICK_GLOBAL_SIGNAL_AI", "全球信号 · 启用 AI 提炼", "bool", True,
+      "打开后每日用 LLM 把各板块海外新闻提炼成 3~5 条中文要点（有 Token 成本）；"
+      "关闭则只抓取展示原文标题，无成本。"),
+diff --git a/server/datasource.py b/server/datasource.py
+index adaa0e4..d1d852e 100644
+--- a/server/datasource.py
++++ b/server/datasource.py
+@@ -900,17 +900,24 @@ _probe_cache: dict = {}      # 探测结果缓存（避免同一无效代码反
+ 
+ 
+ def _a_share_codes():
+-    """A 股代码集合（缓存 1 小时）。取不到时返回 None 表示「无法判定」。"""
++    """A 股代码集合（缓存 1 小时）。eltdx 不可用时回退内置指数成分股池。"""
+     now = time.time()
+     if _codes_cache["set"] is not None and (now - _codes_cache["at"]) < 3600:
+         return _codes_cache["set"]
+     _e = _load_eltdx_source()
+-    if _e is None:
+-        return None
+-    try:
+-        s = set(_e.all_a_shares())
+-    except Exception:
+-        return None
++    s = set()
++    if _e is not None:
++        try:
++            s = set(_e.all_a_shares())
++        except Exception:
++            pass
++    if not s:
++        # eltdx 7709 连不上时用内置股票池兜底，避免市场体检等模块因代码表为空报错
++        try:
++            members, _ = load_pool()
++            s = {normalize(c) for c in members if c}
++        except Exception:
++            pass
+     if not s:
+         return None
+     _codes_cache["set"] = s
+diff --git a/server/global_signal.py b/server/global_signal.py
+index 0f37659..1243029 100644
+--- a/server/global_signal.py
++++ b/server/global_signal.py
+@@ -618,6 +618,13 @@ def start_daily(hours_unused: int = 0) -> bool:
+     """
+     global _thread, _stop
+     import threading
++    try:
++        import schedule_center as _sc
++        if _sc.managed():
++            print("[global-signal] 由自动更新中心接管，旧调度不启动")
++            return False
++    except Exception:
++        pass
+     if _thread is not None and _thread.is_alive():
+         return False
+     _stop = threading.Event()
+diff --git a/server/review.py b/server/review.py
+index 0d2ca43..321f496 100644
+--- a/server/review.py
++++ b/server/review.py
+@@ -98,10 +98,12 @@ def _breadth() -> Dict[str, Any]:
+     速查当时也只有 changedist 这一条依赖，同样空）。修复：失败重试一次（间隔
+     1.5s），仍失败打日志并把空结构显式返回，让 capture 能感知后择机补数。
+     """
++    import westock
++    if not westock.CLI_AVAILABLE:
++        return _breadth_local()
+     last_err = ""
+     for attempt in range(2):
+         try:
+-            import westock
+             d = westock.changedist() or {}
+             br = _breadth_pick(d)
+             if _breadth_ok(br):
+@@ -112,6 +114,37 @@ def _breadth() -> Dict[str, Any]:
+         if attempt == 0:
+             time.sleep(1.5)
+     print(f"[review] 涨跌分布取数失败（已重试 1 次）：{last_err}")
++    return _breadth_local()
++
++
++def _breadth_local() -> Dict[str, Any]:
++    """westock CLI / 东财不可达时，用内置股票池的实时快照本地统计涨跌家数。"""
++    rows = _market_rows()
++    if rows:
++        up = down = flat = up_limit = down_limit = 0
++        for r in rows:
++            cp = r.get("change_pct")
++            if cp is None:
++                continue
++            cp = float(cp)
++            if cp > 0:
++                up += 1
++            elif cp < 0:
++                down += 1
++            else:
++                flat += 1
++            lim = _limit_pct_rd(r.get("code", ""))
++            if cp >= lim - 0.2:
++                up_limit += 1
++            elif cp <= -(lim - 0.2):
++                down_limit += 1
++        total = up + down + flat
++        br = {"up": up, "down": down, "flat": flat,
++              "up_limit": up_limit, "down_limit": down_limit,
++              "up_ratio": round(up / total * 100, 2) if total else None,
++              "turnover_yi": None, "turnover_delta_yi": None}
++        if _breadth_ok(br):
++            return br
+     return _breadth_pick({})
+ 
+ 
+diff --git a/server/schedule_center.py b/server/schedule_center.py
+new file mode 100644
+index 0000000..41e38e9
+--- /dev/null
++++ b/server/schedule_center.py
+@@ -0,0 +1,871 @@
++"""交易日自动更新中心：统一设定每个模块在交易日的自动刷新时间并自动触发。
++
++为什么要有它（而不是继续各模块各养一个 daemon 线程）：
++  之前 12 个模块各自 `while True: sleep(60)` 判自己的时间点，时间散落在
++  环境变量、config、常量里，管理员既看不到全貌、也改不动某一项；
++  而且每个线程都各自判断交易日、各自记 meta，重启补跑语义还不一致。
++
++  现在收敛成一张**唯一的时间表**：
++    · 每个模块一条 Job（id / 名称 / 默认时间 / 重试窗口 / 动作 / 说明）；
++    · 一个线程每 20 秒醒一次，按表判断「今天是不是交易日、到点没、今天成功没」；
++    · 到点就丢进线程池执行，成功记 last_ok（当天不再触发），失败在窗口内
++      按 retry 间隔自动重试，错过窗口标 missed，次日自然重新开始；
++    · 时间与开关可在后台「自动更新」面板逐项修改（存 meta：sched.<id>.at / .on），
++      改完立即生效，无需重启。
++
++三个关键决定（沿用 scheduler.py 的取舍）：
++  1. 状态存 meta 表而不是内存 —— 服务重启后仍知道「今天哪些跑过」，漏跑能补。
++  2. 用「时间点 + 日期字符串」判断，不用时间差 —— 休眠/时钟漂移不漏不重。
++  3. 旧模块自带的 daemon 调度在中心启动后自动让位（各 start_daily* 开头
++     检查 schedule_center.managed()），避免同一任务两处同时触发。
++"""
++from __future__ import annotations
++
++import datetime as _dt
++import threading
++import time
++from concurrent.futures import ThreadPoolExecutor
++from typing import Any, Callable, Dict, List, Optional, Tuple
++
++TICK_SECONDS = 20          # 巡检间隔：20 秒足够覆盖分钟级精度，又不会空转太多
++MAX_WORKERS = 2            # 并发上限：长任务（落库/体检）与短任务互不堵死，又不抢满 CPU
++_PREFIX = "sched."
++
++_lock = threading.Lock()
++_thread: Optional[threading.Thread] = None
++_stop = threading.Event()
++_pool: Optional[ThreadPoolExecutor] = None
++_running: Dict[str, float] = {}      # job id -> 开始时间戳
++_last_day: str = ""                  # 上次判定交易日的日期（用于日志去重）
++
++
++# ============================================================ 动作实现
++# 每个动作返回 {"ok": bool, "msg": str, "skip"?: bool, "pending"?: bool}
++#   ok=True            成功（或幂等跳过）→ 记 last_ok，当天不再触发
++#   ok=False,pending   上游未发布/数据未就绪 → 窗口内继续重试，页面显示「待发布」
++#   ok=False           失败 → 窗口内按 retry 间隔重试
++
++def _act_global_am() -> Dict[str, Any]:
++    return _do_global("am")
++
++
++def _act_global_pm() -> Dict[str, Any]:
++    return _do_global("pm")
++
++
++def _do_global(slot: str) -> Dict[str, Any]:
++    """全球领先信号：抓海外源 → 按板块聚合 →（可选）AI 提炼中文要点。"""
++    import global_signal as gs
++    import store as st
++    today = _dt.date.today().isoformat()
++    key = gs._K_OK_AM if slot == "am" else gs._K_OK_PM
++    if st.meta_get(key, "") == today:
++        return {"ok": True, "skip": True, "msg": "今日该时段已抓取，跳过"}
++    st.meta_set(gs._K_TRY, f"{today}:{slot}")
++    p = gs.run_daily(do_ai=gs._ai_on())
++    st.meta_set(key, today)
++    meta = p.get("meta") or {}
++    return {"ok": True,
++            "msg": f"板块 {len(p.get('sectors') or [])} · 故事 {meta.get('stories', 0)} · "
++                   f"耗时 {meta.get('elapsed_s', 0)}s"}
++
++
++def _act_bars() -> Dict[str, Any]:
++    """全市场日线落库（复用 scheduler.run_now：锁、状态、预热都走同一套）。"""
++    import config
++    import scheduler as sch
++    import store as st
++    today = _dt.date.today().isoformat()
++    if _bars_done_after_close(sch, st, today):
++        return {"ok": True, "skip": True, "msg": "今日收盘落库已成功，跳过"}
++    scope = str(config.get("TICK_SYNC_BARS_SCOPE") or "all")
++    count = int(config.get("TICK_SYNC_BARS_COUNT") or 250)
++    r = sch.run_now(scope, count)
++    if r.get("ok"):
++        return {"ok": True,
++                "msg": f"成功 {r.get('synced')}/{r.get('total')} 只 · "
++                       f"{r.get('bars')} 条 · 耗时 {r.get('elapsed')}s"}
++    return {"ok": False, "msg": r.get("error") or r.get("note") or "落库失败"}
++
++
++def _bars_done_after_close(sch, st, today: str) -> bool:
++    """今日是否已做过「收盘后」的落库。
++
++    盘中手动补一次（10:00）也会让 scheduler 记 last_ok=今天，但那时日线
++    是盘中快照；不区分的话 15:35 的定时落库会被误判成「已完成」而跳过。
++    判据：结果时间戳（K_LAST_RESULT 以 'YYYY-MM-DD HH:MM:SS' 开头）在 15:05 之后。
++    """
++    if st.meta_get(sch.K_LAST_OK, "") != today:
++        return False
++    res = st.meta_get(sch.K_LAST_RESULT, "") or ""
++    try:
++        t = _dt.datetime.strptime(res[:19], "%Y-%m-%d %H:%M:%S")
++        if t.date().isoformat() == today and (t.hour, t.minute) < (15, 5):
++            return False
++    except Exception:
++        pass
++    return True
++
++
++def _act_etf_flow() -> Dict[str, Any]:
++    """ETF 资金流每日采集（收盘后快照 + 份额序列）。"""
++    import etf_flow as ef
++    if not is_trading_day():
++        return {"ok": True, "skip": True, "msg": "非交易日不采集（避免复制上一交易日金额）"}
++    st0 = ef.collect_status()
++    if st0.get("today_done"):
++        return {"ok": True, "skip": True, "msg": "今日已采集，跳过"}
++    rec = ef.collect()
++    if rec:
++        return {"ok": True,
++                "msg": f"采集 {rec.get('date')} · {len(rec.get('rows') or [])} 只 · "
++                       f"份额 {rec.get('shares_n', 0)} 只"}
++    st1 = ef.collect_status()
++    if st1.get("today_done"):
++        return {"ok": True, "msg": "今日已采集"}
++    return {"ok": False,
++            "msg": "未采到（上游为空或尚未到采集时点 15:15），稍后自动重试"}
++
++
++def _act_limitup() -> Dict[str, Any]:
++    """连板梯队预热（后台计算并落盘，供页面秒开）。"""
++    import limitup as lp
++    date = lp.target_date()
++    cached = lp.get_cached(date)
++    if cached and not lp.is_stale(cached, date):
++        return {"ok": True, "skip": True, "msg": f"{date} 连板缓存已是最新"}
++    r = lp.warm_up()
++    if r.get("started"):
++        return {"ok": True, "msg": f"已触发后台计算（{date}）"}
++    if r.get("skipped"):
++        return {"ok": True, "skip": True, "msg": r.get("reason") or "已是最新"}
++    # 已在计算中（单飞返回 False）——当作已触发，下一轮不会再进来
++    return {"ok": True, "skip": True, "msg": "连板计算已在进行中"}
++
++
++def _act_sector_verify() -> Dict[str, Any]:
++    """板块舆情收盘对账：用收盘实际涨跌回验当日舆情方向准确率。"""
++    import sector_verify as sv
++    r = sv.run_verify(hours=24, why="自动更新中心")
++    if not r.get("ok"):
++        return {"ok": False, "msg": r.get("reason") or "对账失败"}
++    sm = r.get("summary") or {}
++    acc = sm.get("acc")
++    acc_txt = f"{acc * 100:.0f}%" if acc is not None else "—"
++    if sm.get("counted"):
++        return {"ok": True,
++                "msg": f"方向板块 {sm.get('n_dir', 0)} · 命中 {sm.get('hits', 0)} · "
++                       f"准确率 {acc_txt}"}
++    return {"ok": True, "skip": True,
++            "msg": f"试跑未计入（非交易日/未收盘）：方向板块 {sm.get('n_dir', 0)}"}
++
++
++def _act_review() -> Dict[str, Any]:
++    """每日复盘固化：数据 + 温度/仓位派生字段 +（可选）AI 解读。"""
++    import review
++    if not is_trading_day():
++        return {"ok": True, "skip": True, "msg": "非交易日不固化（复盘按交易日存档）"}
++    rec = review.capture()
++    if rec:
++        dd = rec.get("data") or {}
++        return {"ok": True,
++                "msg": f"已固化 {rec.get('date')} · 板块 {len(dd.get('sectors') or [])} · "
++                       f"AI {'有' if rec.get('ai') else '无'}"}
++    return {"ok": False,
++            "msg": "未固化（等待当日日线落库 / 涨跌分布就绪），稍后自动重试"}
++
++
++def _act_national() -> Dict[str, Any]:
++    """国家队 ETF 申赎追踪：份额（沪/深）+ 净值刷新。"""
++    import national_team as nt
++    rec = nt.refresh()
++    if rec:
++        return {"ok": True,
++                "msg": f"份额至 {rec.get('last_date')} · 沪深齐备至 {rec.get('covered_date')} · "
++                       f"+{rec.get('shares_added', 0)} 格 · 净值 {rec.get('nav_n', 0)} 只"}
++    stt = nt.status()
++    have = stt.get("covered_date") or ""
++    exp = stt.get("expected_date") or ""
++    if have and exp and have >= exp:
++        return {"ok": True, "skip": True, "msg": f"已齐备至 {have}（应有 {exp}），无需刷新"}
++    return {"ok": False, "pending": True,
++            "msg": f"沪深齐备至 {have or '—'}，应有 {exp or '—'}"
++                   f"（上游 T+1 尚未发布或不在窗口内），稍后自动重试"}
++
++
++def _act_strategy_eval() -> Dict[str, Any]:
++    """策略体检缓存预热（数据判脏：只有日线更新过才真算）。"""
++    import store as st
++    import strategy_eval as se
++    today = _dt.date.today().isoformat()
++    if st.meta_get(se.K_PW_OK, "") == today:
++        return {"ok": True, "skip": True, "msg": "今日已预热过，跳过"}
++    due = se.prewarm_due()
++    if not due.get("due"):
++        return {"ok": True, "skip": True, "msg": f"无需重算：{due.get('reason', '')}"}
++    r = se.prewarm(why=f"自动更新中心（{due.get('reason', '')}）")
++    if r.get("ok"):
++        return {"ok": True, "msg": f"已启动预热（{due.get('reason', '')}）"}
++    note = str(r.get("note") or "")
++    if "已有预热在跑" in note or "已预热过" in note:
++        return {"ok": True, "skip": True, "msg": note}
++    return {"ok": False, "msg": note or "预热未能启动"}
++
++
++def _act_bullbear() -> Dict[str, Any]:
++    """牛熊温度日序列落库（上游画像收盘后重算，滞后时窗口内重试）。"""
++    import bullbear as bb
++    r = bb.run_once()
++    res = str(r.get("result") or "")
++    msg = str(r.get("message") or "")
++    if r.get("ok"):
++        return {"ok": True, "msg": f"{res}: {msg}"}
++    if res == "pending":
++        return {"ok": False, "pending": True, "msg": msg}
++    if res == "noop" and "未到" in msg:
++        # 还没到模块自己的检查时点（如 16:45）：不是成功也不是失败，等窗口内重试
++        return {"ok": False, "pending": True, "msg": msg}
++    return {"ok": False, "msg": f"{res}: {msg}"}
++
++
++def _act_sector_audit() -> Dict[str, Any]:
++    """板块舆情规则巡检（只报告不改词表）+ 顺手跑 AI 优化提议。"""
++    import sector_audit as sa
++    r = sa.run_audit(hours=24, why="自动更新中心")
++    if not r.get("ok"):
++        return {"ok": False, "msg": r.get("reason") or "巡检失败"}
++    sm = r.get("summary") or {}
++    # AI 优化提议：只落待审文件，失败不影响巡检本身
++    try:
++        import sentiment_optimizer as so
++        so.run_daily(hours=24)
++    except Exception as e:                       # noqa: BLE001
++        print(f"[schedule] 舆情 AI 优化提议失败（不影响巡检）：{type(e).__name__}: {e}")
++    return {"ok": True,
++            "msg": f"巡检 {sm.get('items', 0)} 条 / {sm.get('sectors', 0)} 板块 · "
++                   f"{sm.get('findings', 0)} 个疑点（高危 {sm.get('high', 0)}）"}
++
++
++# ============================================================ 时间表（单一来源）
++# at       默认执行时间（HH:MM，北京时间）
++# min_at   允许的最早时间：模块内部有「收盘后 / 数据就绪」校验，设更早只会空转
++# window   到点后多少分钟内仍算「可执行/可重试」；超过则今日记「已错过」
++# retry    失败/待发布后的重试间隔（分钟）
++JOBS: List[Dict[str, Any]] = [
++    {
++        "id": "national_morning", "name": "国家队 ETF · 早间补数", "group": "盘前",
++        "at": "09:10", "min_at": "09:05", "window": 30, "retry": 10,
++        "desc": "深交所份额 T+1 上午发布：补前一日沪深齐备缺口。",
++        "action": _act_national,
++    },
++    {
++        "id": "global_am", "name": "全球领先信号 · 早盘", "group": "盘前",
++        "at": "09:15", "min_at": "09:00", "window": 60, "retry": 10,
++        "desc": "抓海外隔夜消息 → 板块聚合 → AI 中文要点，赶在 09:30 开盘前备好。",
++        "action": _act_global_am,
++    },
++    {
++        "id": "global_pm", "name": "全球领先信号 · 午间", "group": "午间",
++        "at": "12:45", "min_at": "12:30", "window": 60, "retry": 10,
++        "desc": "覆盖上午才出的海外消息（美联储讲话 / OPEC / 盘前财报），13:00 开盘前完成。",
++        "action": _act_global_pm,
++    },
++    {
++        "id": "etf_flow", "name": "ETF 资金流采集", "group": "收盘后",
++        "at": "15:20", "min_at": "15:15", "window": 120, "retry": 15,
++        "desc": "收盘后采 ETF 份额与资金快照，一天一次；盘中东财限流不采。",
++        "action": _act_etf_flow,
++    },
++    {
++        "id": "bars", "name": "全市场日线落库", "group": "收盘后",
++        "at": "15:35", "min_at": "15:05", "window": 300, "retry": 20,
++        "desc": "全市场日线写入本地库（约 3800 只），是宽度/复盘/体检的共同数据底座。",
++        "action": _act_bars,
++    },
++    {
++        "id": "limitup", "name": "连板梯队预热", "group": "收盘后",
++        "at": "15:35", "min_at": "15:10", "window": 180, "retry": 10,
++        "desc": "收盘后后台算好当日连板梯队并落盘，页面秒开。",
++        "action": _act_limitup,
++    },
++    {
++        "id": "sector_verify", "name": "板块舆情对账", "group": "收盘后",
++        "at": "15:40", "min_at": "15:00", "window": 90, "retry": 15,
++        "desc": "用收盘板块涨跌回验当日 24h 舆情方向准确率，产出错因与建议。",
++        "action": _act_sector_verify,
++    },
++    {
++        "id": "review", "name": "每日复盘固化", "group": "收盘后",
++        "at": "15:50", "min_at": "15:10", "window": 240, "retry": 10,
++        "desc": "生成当日复盘存档（梯队 / 板块 / 龙虎榜 / 温度与仓位），等日线落库就绪后固化。",
++        "action": _act_review,
++    },
++    {
++        "id": "national_close", "name": "国家队 ETF · 收盘刷新", "group": "收盘后",
++        "at": "16:05", "min_at": "16:00", "window": 55, "retry": 15,
++        "desc": "收盘后拉沪市份额与全部 ETF 净值；深市通常要等次日早间补数。",
++        "action": _act_national,
++    },
++    {
++        "id": "strategy_eval", "name": "策略体检预热", "group": "盘后",
++        "at": "16:35", "min_at": "16:00", "window": 300, "retry": 20,
++        "desc": "全市场 120 天策略体检缓存（数据判脏，无更新则跳过；单次约 4 分钟）。",
++        "action": _act_strategy_eval,
++    },
++    {
++        "id": "bullbear", "name": "牛熊温度落库", "group": "盘后",
++        "at": "16:50", "min_at": "16:45", "window": 300, "retry": 10,
++        "desc": "落当日牛熊温度与六维雷达到日序列；上游画像滞后时每 10 分钟重试。",
++        "action": _act_bullbear,
++    },
++    {
++        "id": "sector_audit", "name": "板块舆情巡检", "group": "盘后",
++        "at": "21:00", "min_at": "15:30", "window": 170, "retry": 20,
++        "desc": "近 24h 快讯按板块巡检词表疑点（只报告不改词表）+ AI 优化提议。",
++        "action": _act_sector_audit,
++    },
++]
++
++_BY_ID: Dict[str, Dict[str, Any]] = {j["id"]: j for j in JOBS}
++
++#: 盘中实时类刷新（不由时间表触发，按缓存 TTL 自动滚动），给页面展示用
++INTRADAY_NOTE = ("盘中 09:30–11:30 / 13:00–15:00：行情快照按 TTL 自动刷新"
++                 "（个股快照 3 秒、全市场股票池 3 分钟）、快讯 30 秒滚动；"
++                 "这类是「读取即刷新」，不需要定时任务。")
++
++
++# ============================================================ 基础读写
++
++def _now() -> _dt.datetime:
++    return _dt.datetime.now()
++
++
++def _today(now: Optional[_dt.datetime] = None) -> str:
++    return (now or _now()).date().isoformat()
++
++
++def _ts() -> str:
++    return _now().strftime("%Y-%m-%d %H:%M:%S")
++
++
++def _hm(text: str) -> Optional[Tuple[int, int]]:
++    try:
++        hh, mm = str(text).strip().split(":")
++        hh, mm = int(hh), int(mm)
++        if 0 <= hh <= 23 and 0 <= mm <= 59:
++            return hh, mm
++    except Exception:
++        pass
++    return None
++
++
++def _at_of(job: Dict[str, Any], meta: Dict[str, str]) -> Tuple[int, int]:
++    """生效时间：meta 覆盖 > 默认。脏值回落默认。"""
++    raw = meta.get(_PREFIX + job["id"] + ".at", "")
++    return _hm(raw) or _hm(job["at"]) or (15, 30)
++
++
++def _enabled_of(job: Dict[str, Any], meta: Dict[str, str]) -> bool:
++    raw = meta.get(_PREFIX + job["id"] + ".on", "")
++    if raw == "0":
++        return False
++    if raw == "1":
++        return True
++    return True                     # 默认全开：自动更新是部署后的默认行为
++
++
++def is_trading_day(now: Optional[_dt.datetime] = None) -> bool:
++    """今天是不是交易日（本地节假日表优先，零网络请求）。
++
++    · 周末 → False（调休补班日交易所也不开市）
++    · 法定休市日 → False（holidays 表覆盖 2026/2027）
++    · 表覆盖年份内的工作日 → True
++    · 表外年份 → 回落到指数数据判定（scheduler.is_trading_day），按日缓存
++    """
++    t = now or _now()
++    d = t.date()
++    if d.weekday() >= 5:
++        return False
++    ymd = d.isoformat()
++    try:
++        import holidays as hol
++        if hol.is_market_holiday(ymd):
++            return False
++        if ymd[:4] in ("2026", "2027"):
++            return True
++    except Exception:
++        pass
++    try:
++        import store as st
++        cached = st.meta_get(f"sched.day.{ymd}", "")
++        if cached in ("1", "0"):
++            return cached == "1"
++        import scheduler as sch
++        r = sch.is_trading_day(t)
++        if r is None:
++            return True             # 判不出来按交易日处理（项目惯例：宁可白跑）
++        st.meta_set(f"sched.day.{ymd}", "1" if r else "0")
++        return bool(r)
++    except Exception:
++        return True
++
++
++# ============================================================ 判定
++
++def _decide(job: Dict[str, Any], now: _dt.datetime, meta: Dict[str, str],
++            trading: bool) -> str:
++    """纯函数：给定任务/当前时间/meta/是否交易日，返回该做什么。
++
++    返回值：off / nontrading / done / wait / missed / retry_wait / run
++    单独拆出来是为了 selfcheck 能不碰网络、不真跑任务地验证全部分支。
++    """
++    jid = job["id"]
++    if not _enabled_of(job, meta):
++        return "off"
++    if not trading:
++        return "nontrading"
++    today = now.date().isoformat()
++    if meta.get(f"{_PREFIX}{jid}.last_ok", "") == today:
++        return "done"
++    hh, mm = _at_of(job, meta)
++    t_at = now.replace(hour=hh, minute=mm, second=0, microsecond=0)
++    if now < t_at:
++        return "wait"
++    if now > t_at + _dt.timedelta(minutes=int(job.get("window") or 60)):
++        return "missed"
++    lt = meta.get(f"{_PREFIX}{jid}.last_try", "")
++    if lt:
++        try:
++            t_lt = _dt.datetime.strptime(lt, "%Y-%m-%d %H:%M:%S")
++            if t_lt.date().isoformat() == today:
++                if (now - t_lt).total_seconds() < int(job.get("retry") or 10) * 60:
++                    return "retry_wait"
++        except Exception:
++            pass
++    return "run"
++
++
++def _is_running(jid: str) -> bool:
++    with _lock:
++        return jid in _running
++
++
++def _pool_get() -> ThreadPoolExecutor:
++    global _pool
++    with _lock:
++        if _pool is None:
++            _pool = ThreadPoolExecutor(max_workers=MAX_WORKERS,
++                                       thread_name_prefix="sched-job")
++        return _pool
++
++
++def _submit(job: Dict[str, Any], manual: bool = False) -> None:
++    jid = job["id"]
++    with _lock:
++        if jid in _running:
++            return
++        _running[jid] = time.time()
++    _pool_get().submit(_run_job, job, manual)
++
++
++def _run_job(job: Dict[str, Any], manual: bool = False) -> None:
++    import store as st
++    jid = job["id"]
++    tag = "手动" if manual else "自动"
++    t0 = time.time()
++    try:
++        st.meta_set(f"{_PREFIX}{jid}.last_try", _ts())
++        st.meta_set(f"{_PREFIX}{jid}.last_status", "running")
++        st.meta_set(f"{_PREFIX}{jid}.last_result", f"{_ts()} 运行中…（{tag}）")
++        try:
++            res = job["action"]() or {}
++        except Exception as e:                    # noqa: BLE001
++            res = {"ok": False, "msg": f"{type(e).__name__}: {e}"}
++        ok = bool(res.get("ok"))
++        msg = str(res.get("msg") or "")
++        today = _dt.date.today().isoformat()
++        elapsed = round(time.time() - t0, 1)
++        if ok and not manual:
++            st.meta_set(f"{_PREFIX}{jid}.last_ok", today)
++            status = "skip" if res.get("skip") else "ok"
++        elif ok:
++            # 手动执行成功不记「今日已完成」：盘中手动补一次不该把收盘后的
++            # 定时任务压掉（如 10:00 手动落库/预热，15:35 仍需按表执行）。
++            # 定时到点会再跑一遍，各模块动作本身按日幂等，重复调用很快跳过。
++            status = "manual"
++        elif res.get("pending"):
++            status = "pending"
++        else:
++            status = "fail"
++        st.meta_set(f"{_PREFIX}{jid}.last_status", status)
++        st.meta_set(f"{_PREFIX}{jid}.last_result",
++                    f"{_ts()} {tag} · {msg}" + (f" · {elapsed}s" if elapsed >= 1 else ""))
++        print(f"[schedule] {jid} {'✅' if ok else '⚠'} {msg}（{tag}，{elapsed}s）")
++    finally:
++        with _lock:
++            _running.pop(jid, None)
++
++
++# ============================================================ 巡检循环
++
++def _tick(now: Optional[_dt.datetime] = None) -> None:
++    import store as st
++    global _last_day
++    now = now or _now()
++    today = now.date().isoformat()
++    trading = is_trading_day(now)
++    if _last_day != today:
++        _last_day = today
++        print(f"[schedule] 新的一天 {today}："
++              f"{'交易日，按时间表自动更新' if trading else '非交易日，全部跳过'}")
++    if not trading:
++        return
++    meta = st.meta_all(_PREFIX)
++    for job in JOBS:
++        jid = job["id"]
++        if _is_running(jid):
++            continue
++        action = _decide(job, now, meta, trading)
++        if action == "run":
++            _submit(job)
++        elif action == "missed":
++            if meta.get(f"{_PREFIX}{jid}.missed", "") != today:
++                st.meta_set(f"{_PREFIX}{jid}.missed", today)
++                st.meta_set(f"{_PREFIX}{jid}.last_status", "missed")
++                st.meta_set(f"{_PREFIX}{jid}.last_result",
++                            f"{_ts()} 已错过执行窗口（{job['at']} 起 {job.get('window')} 分钟内未完成），次日重新开始")
++                print(f"[schedule] {jid} 已错过今日窗口，跳过")
++
++
++def _loop() -> None:
++    # 启动后先等 15 秒：让行情池/数据库/配置先就绪
++    if _stop.wait(15):
++        return
++    while not _stop.is_set():
++        try:
++            _tick()
++        except Exception as e:                    # noqa: BLE001
++            print(f"[schedule] tick 异常（忽略，下一轮重试）：{type(e).__name__}: {e}")
++        if _stop.wait(TICK_SECONDS):
++            break
++
++
++def start() -> bool:
++    """幂等启动自动更新中心。"""
++    global _thread
++    with _lock:
++        if _thread is not None and _thread.is_alive():
++            return False
++        _stop.clear()
++        _thread = threading.Thread(target=_loop, daemon=True, name="schedule-center")
++        _thread.start()
++    print(f"[schedule] 交易日自动更新中心已启动：{len(JOBS)} 个模块，"
++          f"交易日 {JOBS[0]['at']} ~ {JOBS[-1]['at']} 自动触发（后台可逐项改时间/开关）")
++    return True
++
++
++def stop() -> None:
++    _stop.set()
++
++
++def managed() -> bool:
++    """中心是否在运行（旧模块的 daemon 调度据此让位，避免重复触发）。"""
++    return _thread is not None and _thread.is_alive()
++
++
++# ============================================================ 对外状态 / 配置
++
++def _next_text(job: Dict[str, Any], now: _dt.datetime, meta: Dict[str, str]) -> str:
++    """估算下一次触发时间（跳过周末与法定休市日）。"""
++    if not _enabled_of(job, meta):
++        return "已停用"
++    hh, mm = _at_of(job, meta)
++    tgt = now.replace(hour=hh, minute=mm, second=0, microsecond=0)
++    if tgt <= now:
++        tgt += _dt.timedelta(days=1)
++    for _ in range(30):
++        try:
++            import holidays as hol
++            hol_ok = not hol.is_market_holiday(tgt.date().isoformat())
++        except Exception:
++            hol_ok = True
++        if tgt.weekday() < 5 and hol_ok:
++            break
++        tgt += _dt.timedelta(days=1)
++    return tgt.strftime("%m-%d %H:%M")
++
++
++def _phase(job: Dict[str, Any], now: _dt.datetime, meta: Dict[str, str],
++           trading: bool) -> Tuple[str, str]:
++    jid = job["id"]
++    today = now.date().isoformat()
++    at = _at_of(job, meta)
++    at_txt = f"{at[0]:02d}:{at[1]:02d}"
++    if not _enabled_of(job, meta):
++        return "off", "已停用"
++    if not trading:
++        return "nontrading", "非交易日"
++    if _is_running(jid):
++        return "running", "运行中"
++    if meta.get(f"{_PREFIX}{jid}.last_ok", "") == today:
++        stt = meta.get(f"{_PREFIX}{jid}.last_status", "")
++        if stt == "skip":
++            return "skip", "今日已跳过（无需更新）"
++        return "done", "今日已完成"
++    t_at = now.replace(hour=at[0], minute=at[1], second=0, microsecond=0)
++    if now < t_at:
++        return "wait", f"等待 {at_txt}"
++    if now > t_at + _dt.timedelta(minutes=int(job.get("window") or 60)):
++        return "missed", "今日已错过窗口"
++    stt = meta.get(f"{_PREFIX}{jid}.last_status", "")
++    if stt == "pending":
++        lt = meta.get(f"{_PREFIX}{jid}.last_try", "")
++        nxt = ""
++        try:
++            t_lt = _dt.datetime.strptime(lt, "%Y-%m-%d %H:%M:%S")
++            nxt = (t_lt + _dt.timedelta(minutes=int(job.get("retry") or 10))).strftime("%H:%M")
++        except Exception:
++            pass
++        return "pending", "待上游发布" + (f" · {nxt} 重试" if nxt else "")
++    if stt == "fail":
++        lt = meta.get(f"{_PREFIX}{jid}.last_try", "")
++        nxt = ""
++        try:
++            t_lt = _dt.datetime.strptime(lt, "%Y-%m-%d %H:%M:%S")
++            nxt = (t_lt + _dt.timedelta(minutes=int(job.get("retry") or 10))).strftime("%H:%M")
++        except Exception:
++            pass
++        return "fail", "失败" + (f" · {nxt} 重试" if nxt else "")
++    if stt == "running":
++        return "running", "运行中"
++    if stt == "manual":
++        return "due", "已手动执行 · 到点仍会按表执行"
++    return "due", "到点，即将触发"
++
++
++def state() -> Dict[str, Any]:
++    """给后台面板看的全量状态（只读，不触发任何任务）。"""
++    import store as st
++    now = _now()
++    today = now.date().isoformat()
++    try:
++        meta = st.meta_all(_PREFIX)
++    except Exception:
++        meta = {}
++    trading = is_trading_day(now)
++    items: List[Dict[str, Any]] = []
++    for job in JOBS:
++        jid = job["id"]
++        at = _at_of(job, meta)
++        at_txt = f"{at[0]:02d}:{at[1]:02d}"
++        phase, phase_text = _phase(job, now, meta, trading)
++        items.append({
++            "id": jid,
++            "name": job["name"],
++            "group": job.get("group", ""),
++            "desc": job.get("desc", ""),
++            "at": at_txt,
++            "default_at": job["at"],
++            "custom": at_txt != job["at"],
++            "min_at": job.get("min_at", "00:00"),
++            "window": int(job.get("window") or 60),
++            "retry": int(job.get("retry") or 10),
++            "enabled": _enabled_of(job, meta),
++            "running": _is_running(jid),
++            "phase": phase,
++            "phase_text": phase_text,
++            "done_today": meta.get(f"{_PREFIX}{jid}.last_ok", "") == today,
++            "last_ok": meta.get(f"{_PREFIX}{jid}.last_ok", ""),
++            "last_try": meta.get(f"{_PREFIX}{jid}.last_try", ""),
++            "last_status": meta.get(f"{_PREFIX}{jid}.last_status", ""),
++            "last_result": meta.get(f"{_PREFIX}{jid}.last_result", ""),
++            "next": _next_text(job, now, meta),
++        })
++    items.sort(key=lambda x: x["at"])
++    done = sum(1 for x in items if x["done_today"])
++    return {
++        "now": now.strftime("%Y-%m-%d %H:%M:%S"),
++        "timezone": "Asia/Shanghai",
++        "today": today,
++        "trading_day": trading,
++        "managed": managed(),
++        "jobs": items,
++        "summary": {"total": len(items),
++                    "enabled": sum(1 for x in items if x["enabled"]),
++                    "done_today": done},
++        "intraday_note": INTRADAY_NOTE,
++    }
++
++
++def configure(jid: str, at: Optional[str] = None,
++              enabled: Optional[bool] = None) -> Dict[str, Any]:
++    """修改某个模块的执行时间 / 开关（存 meta，立即生效）。"""
++    import store as st
++    job = _BY_ID.get(jid)
++    if not job:
++        raise KeyError(f"未知任务 {jid}")
++    if at is not None:
++        at = str(at).strip()
++        if len(at) == 4 and at[1] == ":":
++            at = "0" + at              # "9:05" → "09:05"
++        hm = _hm(at)
++        if not hm:
++            raise ValueError("时间格式应为 HH:MM（24 小时制）")
++        lo = _hm(job.get("min_at") or "00:00")
++        if lo and hm < lo:
++            raise ValueError(f"「{job['name']}」不得早于 {job['min_at']}："
++                             f"模块内部有收盘/数据就绪校验，设更早只会空转")
++        at_txt = f"{hm[0]:02d}:{hm[1]:02d}"
++        if at_txt == job["at"]:
++            st.meta_del(_PREFIX + jid + ".at")     # 与默认一致就不留覆盖
++        else:
++            st.meta_set(_PREFIX + jid + ".at", at_txt)
++    if enabled is not None:
++        if bool(enabled):
++            st.meta_del(_PREFIX + jid + ".on")
++        else:
++            st.meta_set(_PREFIX + jid + ".on", "0")
++    return state()
++
++
++def reset(jid: str) -> Dict[str, Any]:
++    """还原某模块的时间与开关到默认。"""
++    import store as st
++    if jid not in _BY_ID:
++        raise KeyError(f"未知任务 {jid}")
++    st.meta_del(_PREFIX + jid + ".at")
++    st.meta_del(_PREFIX + jid + ".on")
++    return state()
++
++
++def trigger(jid: str) -> Dict[str, Any]:
++    """立即执行某个模块（不等定时；成功会记 last_ok，当天不再自动触发）。"""
++    job = _BY_ID.get(jid)
++    if not job:
++        raise KeyError(f"未知任务 {jid}")
++    if _is_running(jid):
++        return {"ok": False, "running": True, "note": "该任务正在运行中，请稍候"}
++    _submit(job, manual=True)
++    return {"ok": True, "running": True, "note": f"已在后台开始：{job['name']}"}
++
++
++# ============================================================ 自检
++
++def selfcheck() -> int:
++    """纯逻辑自检：判定分支 / 配置校验 / 时间表完整性（不碰网络、不跑任务）。"""
++    import store as st
++    fails: List[str] = []
++
++    def ok(cond: bool, good: str, bad: str) -> None:
++        if cond:
++            print(f"  ✅ {good}")
++        else:
++            print(f"  ❌ {bad}")
++            fails.append(bad)
++
++    print("[1] 时间表完整性")
++    ids = [j["id"] for j in JOBS]
++    ok(len(ids) == len(set(ids)), f"{len(ids)} 个任务 id 唯一", "任务 id 有重复")
++    bad_jobs = [j["id"] for j in JOBS if not _hm(j.get("at") or "")
++                or not callable(j.get("action")) or not j.get("name")]
++    ok(not bad_jobs, "每个任务都有名称/合法时间/可执行动作",
++       f"配置不完整的任务：{bad_jobs}")
++    bad_min = [j["id"] for j in JOBS if _hm(j.get("min_at") or "00:00")
++               and _hm(j["at"]) < _hm(j["min_at"])]
++    ok(not bad_min, "默认时间均不早于模块允许的最早时间",
++       f"默认时间早于 min_at：{bad_min}")
++
++    print("\n[2] 判定分支（注入 now / meta，不真跑）")
++    job = _BY_ID["review"]
++    T = "2026-12-25"                     # 周五，交易日
++    D = _dt.datetime
++    meta: Dict[str, str] = {}
++    ok(_decide(job, D(2026, 12, 25, 15, 0), meta, True) == "wait", "未到点 → wait", "未到点应 wait")
++    ok(_decide(job, D(2026, 12, 25, 15, 55), meta, True) == "run", "到点 → run", "到点应 run")
++    ok(_decide(job, D(2026, 12, 25, 15, 55), meta, False) == "nontrading",
++       "非交易日 → nontrading", "非交易日应 nontrading")
++    ok(_decide(job, D(2026, 12, 25, 20, 30), meta, True) == "missed",
++       "超出重试窗口 → missed", "超出窗口应 missed")
++    meta2 = {f"{_PREFIX}review.last_ok": T}
++    ok(_decide(job, D(2026, 12, 25, 16, 0), meta2, True) == "done",
++       "今日已成功 → done", "今日已成功应 done")
++    meta3 = {f"{_PREFIX}review.last_try": "2026-12-25 15:52:00",
++             f"{_PREFIX}review.last_status": "fail"}
++    ok(_decide(job, D(2026, 12, 25, 15, 56), meta3, True) == "retry_wait",
++       "重试间隔内 → retry_wait", "重试间隔内应 retry_wait")
++    ok(_decide(job, D(2026, 12, 25, 16, 3), meta3, True) == "run",
++       "超过重试间隔 → run", "超过重试间隔应 run")
++    meta4 = {f"{_PREFIX}review.on": "0"}
++    ok(_decide(job, D(2026, 12, 25, 16, 0), meta4, True) == "off",
++       "关闭开关 → off", "关闭后应 off")
++    meta5 = {f"{_PREFIX}review.at": "16:10"}
++    ok(_at_of(job, meta5) == (16, 10), "meta 覆盖时间生效 16:10", "覆盖时间未生效")
++    ok(_at_of(job, {f"{_PREFIX}review.at": "99:99"}) == _hm(job["at"]),
++       "脏时间回落默认", "脏时间未回落")
++    meta6 = {f"{_PREFIX}review.last_ok": "2026-12-24"}
++    ok(_decide(job, D(2026, 12, 25, 16, 0), meta6, True) == "run",
++       "昨天成功不算今天 → run", "隔天应重新 run")
++
++    print("\n[3] 交易日判定（本地节假日表，零网络）")
++    ok(is_trading_day(D(2026, 12, 26, 10, 0)) is False, "周六 → 非交易日", "周六应非交易日")
++    ok(is_trading_day(D(2026, 10, 1, 10, 0)) is False, "国庆 10-01 → 非交易日",
++       "法定假日应非交易日")
++    ok(is_trading_day(D(2026, 12, 25, 10, 0)) is True, "周五 12-25 → 交易日",
++       "工作日应交易日")
++
++    print("\n[4] 配置校验（先快照生产配置，跑完原样还原，绝不留痕）")
++    saved = {k: st.meta_get(_PREFIX + "review." + k)
++             for k in ("at", "on")}
++
++    def _restore() -> None:
++        for fld, v in saved.items():
++            key = _PREFIX + "review." + fld
++            if v is None:
++                st.meta_del(key)
++            else:
++                st.meta_set(key, v)
++
++    try:
++        st.meta_del(_PREFIX + "review.at")
++        st.meta_del(_PREFIX + "review.on")
++        try:
++            configure("review", at="14:00")
++            ok(False, "", "早于 min_at 应被拒绝")
++        except ValueError:
++            ok(True, "早于模块允许时间被拒", "")
++        try:
++            configure("nope", at="15:00")
++            ok(False, "", "未知任务应抛 KeyError")
++        except KeyError:
++            ok(True, "未知任务被拒", "")
++        r = configure("review", at="16:05", enabled=False)
++        it = next(x for x in r["jobs"] if x["id"] == "review")
++        ok(it["at"] == "16:05" and not it["enabled"], "改时间+停用生效",
++           f"配置未生效：{it['at']} enabled={it['enabled']}")
++        r = reset("review")
++        it = next(x for x in r["jobs"] if x["id"] == "review")
++        ok(it["at"] == _BY_ID["review"]["at"] and it["enabled"], "还原默认生效",
++           f"还原失败：{it['at']} enabled={it['enabled']}")
++    finally:
++        _restore()
++    leftover = [k for k in (_PREFIX + "review.at", _PREFIX + "review.on")
++                if st.meta_get(k) != saved.get(k.rsplit(".", 1)[1])]
++    ok(not leftover, "生产配置已原样还原", f"配置未还原：{leftover}")
++
++    print("\n[5] state() 可读")
++    s = state()
++    ok(len(s.get("jobs") or []) == len(JOBS) and "summary" in s,
++       f"state() 返回 {len(s.get('jobs') or [])} 个任务", "state() 结构不完整")
++
++    print("\n" + "=" * 50)
++    if fails:
++        print(f"❌ {len(fails)} 项未通过")
++        return 1
++    print("✅ 全部通过")
++    return 0
++
++
++if __name__ == "__main__":
++    import sys
++    sys.path.insert(0, __file__.rsplit("/", 2)[0] + "/server")
++    raise SystemExit(selfcheck())
+diff --git a/server/scheduler.py b/server/scheduler.py
+index 8dcbe13..c229980 100644
+--- a/server/scheduler.py
++++ b/server/scheduler.py
+@@ -46,11 +46,16 @@ def _now(ts: float) -> str:
+ # ---------------------------------------------------------------- 状态读写
+ 
+ def state() -> Dict[str, Any]:
+-    """给管理页看的调度状态（不会触发任何实际任务）。"""
++    """给管理页看的调度状态（不会触发任何实际任务）。
++
++    统一自动更新中心运行时（schedule_center.managed()），以中心里 bars 任务
++    的时间/开关/结果为唯一口径 —— 否则「数据落库」面板会显示旧的
++    TICK_SYNC_BARS_AUTO（默认关），与实际每天自动落库的事实矛盾。
++    """
+     import store as st
+     today = _today()
+     skip = st.meta_get(K_SKIP, "")
+-    return {
++    base = {
+         "enabled": _enabled(),
+         "at": _run_at(),
+         "last_try": st.meta_get(K_LAST_TRY, ""),
+@@ -63,6 +68,26 @@ def state() -> Dict[str, Any]:
+         "running": _running(),
+         "next": _next_run_text(),
+     }
++    try:
++        import schedule_center as sc
++        if sc.managed():
++            stt = sc.state()
++            job = next((j for j in stt.get("jobs") or [] if j.get("id") == "bars"), None)
++            if job:
++                base.update({
++                    "enabled": bool(job["enabled"]),
++                    "at": job["at"],
++                    "last_ok": job.get("last_ok") or base["last_ok"],
++                    "last_try": job.get("last_try") or base["last_try"],
++                    "last_result": job.get("last_result") or base["last_result"],
++                    "today_done": bool(job.get("done_today")),
++                    "running": bool(job.get("running")) or base["running"],
++                    "next": job.get("next") or base["next"],
++                    "managed_by": "schedule_center",
++                })
++    except Exception:
++        pass
++    return base
+ 
+ 
+ def _running() -> bool:
+@@ -128,12 +153,56 @@ def _run_at() -> str:
+ 
+ # ---------------------------------------------------------------- 执行
+ 
++def _sync_via_tencent(sb, codes, count, workers: int = 8):
++    """腾讯逐只源兜底：与 scripts/sync_bars.py --source tencent 同一路径。
++
++    什么时候会走到：云端/容器连不上通达信 7709（eltdx 不可用）时。
++    带增量预筛——已到参考日的整只跳过，避免每天全量重拉 250 根。
++    """
++    import store as st
++    from collections import Counter
++    from concurrent.futures import ThreadPoolExecutor, as_completed
++
++    prog, ref = {}, ""
++    try:
++        prog = st.bars_progress(codes)
++        lasts = [p["last"] for p in prog.values() if p["last"]]
++        mode = Counter(lasts).most_common(1)[0][0] if lasts else ""
++        exp = sb._expected_last_date()
++        ref = max(mode, exp) if (mode and exp) else (mode or exp)
++        print(f"[sync-bars] 腾讯源增量预筛：参考日 {ref}"
++              f"（众数 {mode or '-'} / 期待 {exp or '-'}）")
++    except Exception as e:                      # noqa: BLE001
++        print(f"[sync-bars] 增量预筛失败（改为逐只全拉）：{e}")
++
++    ok = fail = bars = 0
++    failed = []
++    with ThreadPoolExecutor(max_workers=max(1, workers)) as ex:
++        futs = [ex.submit(sb.sync_one, c, count, prog, ref) for c in codes]
++        done = 0
++        for f in as_completed(futs):
++            r = f.result()
++            done += 1
++            if r.get("ok"):
++                ok += 1
++                bars += int(r.get("bars") or 0)
++            else:
++                fail += 1
++                failed.append(r)
++            if done % 200 == 0:
++                print(f"[sync-bars] 腾讯源进度 {done}/{len(codes)} 成功 {ok} 失败 {fail}")
++    return ok, fail, bars, failed
++
++
+ def _do_sync(scope: str, count: int) -> Dict[str, Any]:
+     """同步跑一次落库（阻塞）。返回结果摘要。
+ 
+     sync_bars.sync_via_eltdx 返回 (ok, fail, total_bars, failed_list)，
+     四个位置别弄错——第二个是【失败数】不是总数，曾因此把 300 只全成功
+     显示成 "300/0"（看着像全军覆没）。
++
++    源策略：先走 eltdx 批量（全市场 ~16s）；不可用时回落腾讯逐只源
++    （云端沙箱连不上 7709 的实际情况），带增量预筛，避免整天落库失败。
+     """
+     import sys, os
+     _root = getattr(sys, "_MEIPASS", None) or os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+@@ -143,14 +212,20 @@ def _do_sync(scope: str, count: int) -> Dict[str, Any]:
+     import sync_bars as sb
+ 
+     codes = sb.pick_codes(scope, "")
+-    res = sb.sync_via_eltdx(codes, count, workers=6)
+-    ok = int(res[0]) if isinstance(res, tuple) and len(res) > 0 else 0
+-    fail = int(res[1]) if isinstance(res, tuple) and len(res) > 1 else 0
+-    bars = int(res[2]) if isinstance(res, tuple) and len(res) > 2 else 0
++    src = "eltdx"
++    try:
++        res = sb.sync_via_eltdx(codes, count, workers=6)
++        ok = int(res[0]) if isinstance(res, tuple) and len(res) > 0 else 0
++        fail = int(res[1]) if isinstance(res, tuple) and len(res) > 1 else 0
++        bars = int(res[2]) if isinstance(res, tuple) and len(res) > 2 else 0
++    except Exception as e:                      # noqa: BLE001
++        print(f"[sync-bars] eltdx 不可用（{type(e).__name__}: {e}），回落腾讯源")
++        src = "tencent"
++        ok, fail, bars, _failed = _sync_via_tencent(sb, codes, count)
+     # 键名用 synced 而不是 ok：run_now 要返回 {"ok": True/False} 表示成败，
+     # 这里若也叫 ok（成功家数），**r 展开时会把成败标志覆盖成 5568 这种数字
+     return {"scope": scope, "count": count, "synced": ok, "fail": fail,
+-            "bars": bars, "total": ok + fail}
++            "bars": bars, "total": ok + fail, "source": src}
+ 
+ 
+ def run_now(scope: str = "all", count: int = 250, manual: bool = False) -> Dict[str, Any]:
+@@ -335,6 +410,12 @@ def is_trading_day(now=None) -> Optional[bool]:
+ def _tick():
+     import store as st
+ 
++    try:
++        import schedule_center as _sc
++        if _sc.managed():
++            return                  # 统一自动更新中心接管，避免两处同时落库
++    except Exception:
++        pass
+     if not _enabled():
+         return
+     today = _today()
+@@ -373,6 +454,13 @@ def _tick():
+ def start():
+     """幂等启动。已启动则直接返回。"""
+     global _thread
++    try:
++        import schedule_center as _sc
++        if _sc.managed():
++            print("[sync-bars] 每日落库由自动更新中心接管，旧调度不启动")
++            return False
++    except Exception:
++        pass
+     if _thread and _thread.is_alive():
+         return False
+     _stop.clear()
+diff --git a/server/sector_audit.py b/server/sector_audit.py
+index be51a85..2447b5a 100644
+--- a/server/sector_audit.py
++++ b/server/sector_audit.py
+@@ -349,6 +349,13 @@ def audit_state() -> Dict[str, Any]:
+ def start_daily_audit(hours: int = 24) -> bool:
+     """拉起每日巡检调度线程（daemon）。重复调用只启动一次。"""
+     global _audit_thread
++    try:
++        import schedule_center as _sc
++        if _sc.managed():
++            print("[sector-audit] 由自动更新中心接管，旧调度不启动")
++            return False
++    except Exception:
++        pass
+     if _audit_thread is not None and _audit_thread.is_alive():
+         return False
+     _audit_stop.clear()
+diff --git a/server/sector_verify.py b/server/sector_verify.py
+index 71030fe..95fde51 100644
+--- a/server/sector_verify.py
++++ b/server/sector_verify.py
+@@ -603,6 +603,13 @@ def start_daily_verify(hours: int = 24) -> bool:
+     判不出交易日（None）按开盘日处理——宁可白跑，不能因网络抖动整天不对账。
+     """
+     global _verify_thread
++    try:
++        import schedule_center as _sc
++        if _sc.managed():
++            print("[sector-verify] 由自动更新中心接管，旧调度不启动")
++            return False
++    except Exception:
++        pass
+     if _verify_thread is not None and _verify_thread.is_alive():
+         return False
+     _verify_stop.clear()
+diff --git a/server/strategy_eval.py b/server/strategy_eval.py
+index 7646e36..ab837a6 100644
+--- a/server/strategy_eval.py
++++ b/server/strategy_eval.py
+@@ -906,6 +906,13 @@ def prewarm_schedule_state(days: int = 120, forward: int = 5) -> Dict[str, Any]:
+ def start_daily_prewarm(days: int = 120, forward: int = 5) -> bool:
+     """拉起每日预热调度线程（daemon）。重复调用只启动一次。"""
+     global _pw_thread
++    try:
++        import schedule_center as _sc
++        if _sc.managed():
++            print("[eval-prewarm] 由自动更新中心接管，旧调度不启动")
++            return False
++    except Exception:
++        pass
+     if _pw_thread is not None and _pw_thread.is_alive():
+         return False
+     _pw_stop.clear()
+diff --git a/server/westock.py b/server/westock.py
+index 51a8b16..f81d27f 100644
+--- a/server/westock.py
++++ b/server/westock.py
+@@ -464,12 +464,378 @@ def notices(code: str, limit: int = 10) -> List[Dict[str, Any]]:
+ 
+ # ---------------------------------------------------------------- 市场
+ 
++# 本地 13 维画像 / 涨跌分布兜底缓存（westock CLI 不可用时）
++_LOCAL_OV_CACHE: Dict[str, Any] = {"at": 0.0, "val": None}
++_LOCAL_CD_CACHE: Dict[str, Any] = {"at": 0.0, "val": None}
++_LOCAL_TTL = 300
++
++
++def _seg(x, pts):
++    """分段线性映射（两端截断）。pts 为 [(x, y), ...] 升序。"""
++    if x is None:
++        return None
++    try:
++        x = float(x)
++    except (TypeError, ValueError):
++        return None
++    if x <= pts[0][0]:
++        return float(pts[0][1])
++    for (x0, y0), (x1, y1) in zip(pts, pts[1:]):
++        if x <= x1:
++            if x1 == x0:
++                return float(y1)
++            return float(y0 + (y1 - y0) * (x - x0) / (x1 - x0))
++    return float(pts[-1][1])
++
++
++def _limit_pct(code: str) -> float:
++    """涨跌停幅度：北交所 30%、双创 20%、其余主板 10%。"""
++    c = str(code or "")
++    if c.startswith("bj"):
++        return 30.0
++    bare = c[2:] if c[:2] in ("sh", "sz", "bj") else c
++    if bare.startswith(("300", "301", "302", "688", "689")):
++        return 20.0
++    return 10.0
++
++
++def _rows_to_dicts(cur) -> List[Dict[str, Any]]:
++    """cursor 结果统一转 dict 列表（SQLite tuple / MySQL DictCursor 都兼容）。"""
++    rows = cur.fetchall() or []
++    cols: List[str] = []
++    try:
++        desc = getattr(cur, "description", None)
++        if desc is None:
++            desc = getattr(getattr(cur, "_c", None), "description", None)
++        cols = [d[0] for d in (desc or [])]
++    except Exception:
++        pass
++    out = []
++    for r in rows:
++        if isinstance(r, dict):
++            out.append(r)
++        elif cols:
++            out.append(dict(zip(cols, r)))
++    return out
++
++
++def _local_snapshot() -> Dict[str, Any]:
++    """全市场实时快照：优先取服务内存里的 MARKET 缓存（零网络、180s 新鲜），
++    独立进程/未预热时回退 quote_tencent。"""
++    import sys as _sys
++    if "app" in _sys.modules:
++        try:
++            _app = _sys.modules["app"]
++            rows = getattr(getattr(_app, "MARKET", None), "rows", None) or []
++            if rows:
++                return {r.get("code"): r for r in rows
++                        if isinstance(r, dict) and r.get("code")}
++        except Exception:
++            pass
++    import datasource as ds
++    try:
++        codes = sorted(ds._a_share_codes() or [])
++        if not codes:
++            return {}
++        return ds.quote_tencent(codes) or {}
++    except Exception:
++        return {}
++
++
++def _changedist_local() -> Dict[str, Any]:
++    """westock.changedist 的本地兜底：用全市场实时快照统计涨跌家数与涨停/跌停。"""
++    now = time.time()
++    if _LOCAL_CD_CACHE["val"] and now - _LOCAL_CD_CACHE["at"] < 60:
++        return dict(_LOCAL_CD_CACHE["val"])
++    q = _local_snapshot()
++    if not q:
++        return {}
++    up = down = flat = ul = dl = suspend = 0
++    amount_wan = 0.0
++    vol_sum = 0.0
++    for code, d in q.items():
++        if not isinstance(d, dict):
++            continue
++        try:
++            amt = float(d.get("amount") or 0)
++            if amt > 0:
++                amount_wan += amt
++            vol_sum += float(d.get("volume") or 0)
++        except (TypeError, ValueError):
++            pass
++        cp = d.get("change_pct")
++        if cp is None:
++            suspend += 1
++            continue
++        try:
++            cp = float(cp)
++        except (TypeError, ValueError):
++            suspend += 1
++            continue
++        if cp > 0:
++            up += 1
++        elif cp < 0:
++            down += 1
++        else:
++            flat += 1
++        lim = _limit_pct(code)
++        if cp >= lim - 0.2:
++            ul += 1
++        elif cp <= -(lim - 0.2):
++            dl += 1
++    total = up + down
++    out: Dict[str, Any] = {
++        "up": up, "down": down, "flat": flat, "suspend": suspend,
++        "up_limit": ul, "down_limit": dl,
++        "up_ratio": round(up / total * 100) if total else 0,
++        "sections": [],
++        "turnover_yi": round(amount_wan / 10000.0, 1) if amount_wan else None,
++        "turnover_delta_yi": None,
++    }
++    # 成交额环比：用日线库最近交易日全市场成交量比估算上一交易日成交额
++    try:
++        import datetime as _dt
++        import store as _st
++        cur = _st._conn().execute(
++            "SELECT date, SUM(volume) AS v FROM daily_bars "
++            "GROUP BY date ORDER BY date DESC LIMIT 2")
++        rs = _rows_to_dicts(cur)
++        if rs and out.get("turnover_yi") and vol_sum > 0:
++            today_s = _dt.date.today().isoformat()
++            d0 = str(rs[0].get("date") or "")
++            v0 = float(rs[0].get("v") or 0)
++            v1 = float(rs[1].get("v") or 0) if len(rs) > 1 else 0.0
++            prev = None
++            if d0 and d0 < today_s and v0 > 0 and vol_sum < v0 * 0.98:
++                # 盘中：日线最新日是上一交易日，实时成交量还没走完
++                prev = out["turnover_yi"] * (v0 / vol_sum)
++            elif v0 > 0 and v1 > 0:
++                # 收盘后 / 周末：日线最新日即当日快照，与前一日比
++                prev = out["turnover_yi"] * (v1 / v0)
++            if prev is not None:
++                out["turnover_delta_yi"] = round(out["turnover_yi"] - prev, 1)
++    except Exception:
++        pass
++    _LOCAL_CD_CACHE["at"] = now
++    _LOCAL_CD_CACHE["val"] = out
++    return dict(out)
++
++
++def _market_overview_local() -> Dict[str, Any]:
++    """本地 13 维市场画像兜底。
++
++    westock CLI 不可用时，基于本地日线库（3800 只 × 250 日）、上证指数 K 线、
++    全市场实时快照（PE 中位数）与行业板块排行，按真实数据计算 13 个维度的
++    1~5 分（1=最冷，5=最热），每个维度的计算依据写进 status。
++    口径是本地量化画像，不等同于西财 13 维原始模型，但同量纲、可解释。
++    """
++    now = time.time()
++    if _LOCAL_OV_CACHE["val"] and now - _LOCAL_OV_CACHE["at"] < _LOCAL_TTL:
++        return dict(_LOCAL_OV_CACHE["val"])
++    import datetime as _dt
++    import store as _st
++    import datasource as ds
++
++    dims: List[Dict[str, Any]] = []
++
++    def add(name: str, val, status: str = "") -> None:
++        if val is None:
++            return
++        dims.append({"name": name,
++                     "score": round(max(1.0, min(5.0, float(val))), 1),
++                     "status": status})
++
++    # ---- 日线库：最近 26 个交易日全市场 ----
++    dates: List[str] = []
++    bars: Dict[str, List[tuple]] = {}
++    try:
++        c = _st._conn()
++        rs = _rows_to_dicts(c.execute(
++            "SELECT DISTINCT date FROM daily_bars ORDER BY date DESC LIMIT 26"))
++        dates = sorted(str(r.get("date") or "") for r in rs if r.get("date"))
++        if dates:
++            start = dates[0]
++            rs2 = _rows_to_dicts(c.execute(
++                "SELECT code, date, close, volume FROM daily_bars "
++                "WHERE date >= '" + start + "' ORDER BY code, date"))
++            for r in rs2:
++                code = str(r.get("code") or "")
++                if not code:
++                    continue
++                try:
++                    cl = float(r.get("close") or 0)
++                    vv = float(r.get("volume") or 0)
++                except (TypeError, ValueError):
++                    continue
++                bars.setdefault(code, []).append((str(r.get("date") or ""), cl, vv))
++    except Exception:
++        bars = {}
++
++    last_date = dates[-1] if dates else ""
++    vol_by_date: Dict[str, float] = {}
++    adv = dec = ul = dl = above20 = tot20 = 0
++    for code, arr in bars.items():
++        for d, _cl, vv in arr:
++            vol_by_date[d] = vol_by_date.get(d, 0.0) + vv
++        if len(arr) >= 2:
++            prev_c, last_c = arr[-2][1], arr[-1][1]
++            if prev_c > 0:
++                pct = (last_c / prev_c - 1) * 100
++                if pct > 0:
++                    adv += 1
++                elif pct < 0:
++                    dec += 1
++                lim = _limit_pct(code)
++                if pct >= lim - 0.3:
++                    ul += 1
++                elif pct <= -(lim - 0.3):
++                    dl += 1
++        if len(arr) >= 20:
++            ma20 = sum(x[1] for x in arr[-20:]) / 20.0
++            if ma20 > 0:
++                tot20 += 1
++                if arr[-1][1] > ma20:
++                    above20 += 1
++
++    # 量能比：最新交易日全市场成交量 / 前 20 日均量
++    vol_ratio = None
++    if len(dates) >= 2 and last_date:
++        today_v = vol_by_date.get(last_date, 0.0)
++        prev_dates = dates[:-1][-20:]
++        avg_v = sum(vol_by_date.get(d, 0.0) for d in prev_dates) / max(len(prev_dates), 1)
++        if avg_v > 0:
++            vol_ratio = today_v / avg_v
++
++    # ---- 指数 K 线（上证）----
++    def _idx(code: str, n: int = 260) -> List[float]:
++        try:
++            ks = ds.get_kline(code, "1d", n, use_cache=True) or []
++            return [float(k.get("close") or 0) for k in ks if k.get("close")]
++        except Exception:
++            return []
++
++    closes = _idx("sh000001", 260)
++
++    def _ma(vals: List[float], n: int):
++        return sum(vals[-n:]) / n if len(vals) >= n else None
++
++    rsi14 = None
++    if len(closes) >= 15:
++        diffs = [closes[i] - closes[i - 1] for i in range(1, len(closes))][-14:]
++        g = sum(x for x in diffs if x > 0) / 14.0
++        l = -sum(x for x in diffs if x < 0) / 14.0
++        if g + l > 0:
++            rsi14 = g / (g + l) * 100.0
++
++    ma5, ma20, ma60, ma120 = _ma(closes, 5), _ma(closes, 20), _ma(closes, 60), _ma(closes, 120)
++    last_close = closes[-1] if closes else None
++    dev120 = (last_close / ma120 - 1) * 100 if last_close and ma120 else None
++    ma60_prev = sum(closes[-80:-20]) / 60.0 if len(closes) >= 80 else None
++    slope60 = (ma60 / ma60_prev - 1) * 100 if ma60 and ma60_prev else None
++    dev_short = (ma5 / ma20 - 1) * 100 if ma5 and ma20 else None
++    ret5 = (closes[-1] / closes[-6] - 1) * 100 if len(closes) >= 6 else None
++
++    def _ret20(code: str):
++        cs = _idx(code, 30)
++        if len(cs) >= 21 and cs[-21] > 0:
++            return (cs[-1] / cs[-21] - 1) * 100
++        return None
++
++    hs300_r20 = _ret20("sh000300")
++    cyb_r20 = _ret20("sz399006")
++    zz1000_r20 = _ret20("sh000852")
++    style_diff = (hs300_r20 - cyb_r20) if (hs300_r20 is not None and cyb_r20 is not None) else None
++    size_diff = (hs300_r20 - zz1000_r20) if (hs300_r20 is not None and zz1000_r20 is not None) else None
++
++    # ---- 行业板块 ----
++    boards: List[Dict[str, Any]] = []
++    try:
++        boards = sector_rank(30) or []
++    except Exception:
++        boards = []
++    board_width = None
++    rot = None
++    up_b = 0
++    if boards:
++        chg = [float(b.get("change_pct") or 0) for b in boards]
++        up_b = sum(1 for x in chg if x > 0)
++        board_width = up_b / len(chg) * 100.0
++        srt = sorted(chg, reverse=True)
++        k = max(1, min(5, len(srt) // 5))
++        rot = sum(srt[:k]) / k - sum(srt[-k:]) / k
++
++    # ---- 全市场 PE 中位数 ----
++    pe_med = None
++    q = _local_snapshot()
++    if q:
++        pes = []
++        for d in q.values():
++            if not isinstance(d, dict):
++                continue
++            try:
++                pe = float(d.get("pe") or 0)
++            except (TypeError, ValueError):
++                continue
++            if 0 < pe < 500:
++                pes.append(pe)
++        if len(pes) >= 100:
++            pes.sort()
++            pe_med = pes[len(pes) // 2]
++
++    # ---- 13 维映射（1~5，1=最冷，5=最热）----
++    add("估值水平", _seg(pe_med, [(10, 1), (15, 1.8), (22, 2.6), (30, 3.4), (45, 4.3), (60, 5)]),
++        f"全市场 PE 中位数 {pe_med:.1f}" if pe_med else "")
++    add("成交量能", _seg(vol_ratio, [(0.5, 1), (0.8, 2), (1.0, 3), (1.3, 4), (1.6, 5)]),
++        f"全市场量能/20日均量 {vol_ratio:.2f}" if vol_ratio else "")
++    add("情绪指标", _seg(ul, [(0, 1), (20, 2), (40, 3), (60, 4), (90, 5)]),
++        f"涨停 {ul} 家 / 跌停 {dl} 家")
++    add("个股宽度", _seg(above20 / tot20 * 100 if tot20 else None,
++                     [(15, 1), (30, 2), (45, 3), (60, 4), (75, 5)]),
++        f"站上 20 日线 {above20}/{tot20}" if tot20 else "")
++    add("板块宽度", _seg(board_width, [(15, 1), (30, 2), (45, 3), (60, 4), (75, 5)]),
++        f"上涨板块 {up_b}/{len(boards)}" if boards else "")
++    add("技术指标", _seg(rsi14, [(20, 1), (35, 2), (50, 3), (65, 4), (80, 5)]),
++        f"上证 RSI(14)={rsi14:.1f}" if rsi14 is not None else "")
++    add("中长期趋势方向", _seg(dev120, [(-12, 1), (-5, 2), (0, 3), (5, 4), (12, 5)]),
++        f"上证相对 MA120 {dev120:+.1f}%" if dev120 is not None else "")
++    add("中长期趋势强度", _seg(slope60, [(-4, 1), (-1.5, 2), (0, 3), (1.5, 4), (4, 5)]),
++        f"MA60 20 日斜率 {slope60:+.1f}%" if slope60 is not None else "")
++    add("短期趋势方向", _seg(dev_short, [(-5, 1), (-1.5, 2), (0, 3), (1.5, 4), (5, 5)]),
++        f"MA5/MA20 {dev_short:+.1f}%" if dev_short is not None else "")
++    add("短期趋势强度", _seg(ret5, [(-6, 1), (-2, 2), (0, 3), (2, 4), (6, 5)]),
++        f"上证近 5 日 {ret5:+.1f}%" if ret5 is not None else "")
++    add("行业轮动", _seg(rot, [(0.3, 1), (1, 2), (2, 3), (3.5, 4), (6, 5)]),
++        f"行业前5-后5涨幅差 {rot:.1f}pp" if rot is not None else "")
++    add("风格轮动", _seg(abs(style_diff) if style_diff is not None else None,
++                     [(0.5, 1), (1.5, 2), (3, 3), (5, 4), (8, 5)]),
++        f"沪深300-创业板 20日收益差 {style_diff:+.1f}pp" if style_diff is not None else "")
++    add("大小盘轮动", _seg(size_diff, [(-6, 1), (-2, 2), (0, 3), (2, 4), (6, 5)]),
++        f"沪深300-中证1000 20日收益差 {size_diff:+.1f}pp" if size_diff is not None else "")
++
++    if not dims:
++        return {}
++    raw = sum(d["score"] for d in dims)
++    adj = round(raw / (5.0 * len(dims)) * 60.0, 1)
++    today = _dt.date.today().isoformat()
++    out = {
++        "date": last_date,
++        "request_date": today,
++        "stale": bool(last_date and last_date < today),
++        "raw_score": round(raw, 1),
++        "adj_score": adj,
++        "dims": dims,
++        "local": True,
++    }
++    _LOCAL_OV_CACHE["at"] = now
++    _LOCAL_OV_CACHE["val"] = out
++    return dict(out)
++
+ 
+ def market_overview() -> Dict[str, Any]:
+     """A 股市场总览：13 维评分 + 总评。"""
+     out = _query(["market-overview"], "mktov", "realtime")
+     if not out:
+-        return {}
++        return _market_overview_local()
+     clean = _ANSI_RE.sub("", out)
+     dims = []
+     for r in parse_table(out):
+@@ -513,7 +879,7 @@ def changedist() -> Dict[str, Any]:
+     """沪深 A 股涨跌分布。"""
+     out = _query(["changedist"], "chgdist", "realtime")
+     if not out:
+-        return {}
++        return _changedist_local()
+     rows = parse_table(out)
+     if not rows:
+         return {}
+@@ -733,10 +1099,14 @@ def lhb_em(date: str = "", limit: int = 30) -> Dict[str, Any]:
+ 
+ 
+ def sector_rank(limit: int = 25) -> List[Dict[str, Any]]:
+-    """全市场板块（行业）行情榜，带主力净流入与领涨股。"""
++    """全市场板块（行业）行情榜，带主力净流入与领涨股。
++
++    westock CLI 不可用时回退腾讯行业板块排行（proxy.finance.qq.com），
++    保证题材雷达 / 行业行情榜在云端沙箱仍能取到数据。
++    """
+     out = _query(["sector", "ranking"], "sectrank", "realtime")
+     if not out:
+-        return []
++        return _sector_rank_tencent(limit)
+     items = []
+     for r in parse_table(out)[:limit]:
+         name = (r.get("name") or "").strip()
+@@ -757,6 +1127,39 @@ def sector_rank(limit: int = 25) -> List[Dict[str, Any]]:
+     return items
+ 
+ 
++def _sector_rank_tencent(limit: int = 25) -> List[Dict[str, Any]]:
++    """腾讯行业板块排行兜底（字段口径与 westock.sector_rank 对齐）。"""
++    import requests
++    try:
++        url = ("https://proxy.finance.qq.com/cgi/cgi-bin/rank/pt/getRank"
++               "?board_type=hy&sort_type=price&direct=down&offset=0"
++               f"&count={max(int(limit), 10)}")
++        resp = requests.get(url, timeout=8)
++        data = (resp.json() or {}).get("data") or {}
++        rows = data.get("rank_list") or []
++    except Exception:
++        return []
++    items = []
++    for r in rows[:limit]:
++        name = (r.get("name") or "").strip()
++        if not name:
++            continue
++        leader = r.get("lzg") or {}
++        items.append({
++            "code": r.get("code", ""),
++            "name": name,
++            "change_pct": _f(r.get("zdf")),
++            "main_net": _f(r.get("zljlr")),
++            "main_net_5d": _f(r.get("zljlr_d5")),
++            "main_net_20d": _f(r.get("zljlr_d20")),
++            "turnover": _f(r.get("turnover")),
++            "turnover_rate": _f(r.get("hsl")),
++            "up_count": (r.get("zgb") or ""),
++            "leader": (leader.get("name") or "").strip(),
++        })
++    return items
++
++
+ def profile(code: str) -> Dict[str, Any]:
+     """个股简况。"""
+     out = _query(["profile", code], f"prof:{code}", "static")
+diff --git a/web/index.html b/web/index.html
+index 91fa8e7..271ec8e 100644
+--- a/web/index.html
++++ b/web/index.html
+@@ -4167,6 +4167,7 @@ body.side-mini .side-btn .s-lb{display:none}
+               <button class="btn" data-adm="aiusage">📈 AI 用量</button>
+               <button class="btn" data-adm="access">🔒 登录权限</button>
+               <button class="btn" data-adm="bars">🗄️ 数据落库</button>
++              <button class="btn" data-adm="schedule">⏰ 自动更新</button>
+               <button class="btn" data-adm="database">🛠️ 数据库</button>
+               <button class="btn" data-adm="modules">🧩 模块状态</button>
+               <button class="btn" data-adm="services">🧹 缓存管理</button>
+@@ -7442,6 +7443,9 @@ var ADMIN_TABS = [
+         '注意<b>「哪些模块要求登录」不在这里</b>，在旁边的「🔒 登录权限」面板。'},
+   {key:'bars', name:'数据落库', emo:'🗄️',
+    desc:'日线覆盖率、同步进度、失败清单（含原因，可跳个股）；一键触发全市场补数据（250 根），后台线程跑并实时进度，同一时刻只允许一个任务。'},
++  {key:'schedule', name:'自动更新', emo:'⏰',
++   desc:'交易日自动更新中心（单一时间表，12 个模块）：盘前全球信号/国家队早间补数、午间补抓、收盘后 ETF 资金流 / 日线落库 / 连板梯队 / 舆情对账 / 每日复盘 / 国家队收盘刷新 / 策略体检 / 牛熊温度 / 舆情巡检。' +
++        '每个模块可改执行时间、启停、立即执行、还原默认；到点自动触发，失败或上游未发布在窗口内按间隔自动重试，成功一次当天不再重复。时间存 meta（sched.&lt;id&gt;.at），改完立即生效。'},
+   {key:'database', name:'数据库', emo:'🛠️',
+    desc:'数据库体积画像：主库 / WAL / SHM 分别多大、页统计与可回收空间、磁盘余量；各表行数与占用（含索引 TOP5）。WAL 可一键落盘（默认不阻塞，也可截断收回文件）——曾出现 228MB 僵死，靠这个面板一眼看出来。'},
+   {key:'modules', name:'模块状态', emo:'🧩',
+@@ -7520,7 +7524,7 @@ function loadAdmin(force){
+   var fns = {
+     overview: admOverview, users: admUsers, config: admConfig,
+     llm: admLlm, aiusage: admAiUsage, userdata: admUserData, newfeat: admNewFeat,
+-    bars: admBars, database: admDatabase, modules: admModules,
++    bars: admBars, schedule: admSchedule, database: admDatabase, modules: admModules,
+     services: admServices, evalcache: admEvalCache, backup: admBackup, logs: admLogs,
+     access: admAccess, sectoraudit: admSectorAudit, sectorverify: admSectorVerify
+   };
+@@ -8802,6 +8806,142 @@ function admPollSync(){
+   }, 2000);
+ }
+ 
++/* ---------- 交易日自动更新中心 ---------- */
++/* 一张表看全 12 个模块在交易日的自动刷新时间：可改时间、启停、立即执行、还原默认。
++   后端单一来源 server/schedule_center.py；时间存 meta（sched.<id>.at），改完立即生效。 */
++var admSchedPoll = null;
++function admSchedule(el){
++  admApi('/schedule').then(function(d){
++    admState.loaded.schedule = 1;
++    renderAdmSchedule(el, d);
++  }).catch(function(e){ die(el, '读取失败：' + errText(e)); });
++}
++function renderAdmSchedule(el, d){
++  var jobs = d.jobs || [];
++  var sum = d.summary || {};
++  function phaseCls(p){
++    if(p === 'done' || p === 'skip' || p === 'running') return 'up';
++    if(p === 'fail' || p === 'missed') return 'down';
++    if(p === 'pending' || p === 'due') return 'warn';
++    return 'tx3';
++  }
++  function phaseDot(p){
++    return ({done:'✅', skip:'⏭', running:'⏳', due:'▶', wait:'🕘', pending:'⏳',
++             fail:'⚠', missed:'✖', off:'⏸', nontrading:'🌙'}[p] || '·');
++  }
++  var h = '<div class="card"><div class="card-h"><h2>⏰ 交易日自动更新</h2>' +
++    '<div class="meta">' + esc(d.now || '') + ' · ' + esc(d.timezone || '') + '</div></div><div class="card-b">';
++  h += '<div class="verdict">' +
++    '<div class="vbox"><div class="lb">今天</div><div class="vl ' + (d.trading_day ? 'up' : '') + '" style="font-size:15px">' +
++      esc(d.today || '—') + ' · ' + (d.trading_day ? '交易日' : '非交易日') + '</div>' +
++      '<div class="sub">' + (d.trading_day ? '按时间表自动触发' : '全部任务跳过，次日恢复') + '</div></div>' +
++    '<div class="vbox"><div class="lb">调度中心</div><div class="vl ' + (d.managed ? 'up' : 'down') + '" style="font-size:15px">' +
++      (d.managed ? '运行中' : '未运行') + '</div><div class="sub">每 20 秒巡检一次</div></div>' +
++    '<div class="vbox"><div class="lb">今日已完成</div><div class="vl" style="font-size:15px">' +
++      (sum.done_today || 0) + ' / ' + (sum.total || 0) + '</div><div class="sub">启用 ' + (sum.enabled || 0) + ' 项</div></div>' +
++    '<div class="vbox"><div class="lb">盘中实时</div><div class="vl" style="font-size:14px">按 TTL 自动</div><div class="sub">快照 3s / 股票池 3min</div></div>' +
++    '</div>';
++  h += '<div class="admtip" style="margin-top:6px">' + esc(d.intraday_note || '') + '</div>';
++  h += '<div class="admtip" style="margin-top:8px">每个模块到点自动执行；失败或上游未发布时在窗口内按间隔自动重试；' +
++       '时间可直接在表里改（存 meta，立即生效），早于模块允许的最早时间会被拒绝；成功一次后当天不再重复触发。</div>';
++  h += '</div></div>';
++
++  h += '<div class="card"><div class="card-h"><h2>模块时间表</h2>' +
++       '<div class="meta">共 ' + jobs.length + ' 个模块 · 时间可直接修改</div></div><div class="card-b np">';
++  h += '<div class="tblw"><table class="tbl"><thead><tr>' +
++       '<th style="min-width:220px">模块</th><th style="width:130px">交易日执行时间</th>' +
++       '<th style="width:110px">重试窗口</th><th style="min-width:150px">今日状态</th>' +
++       '<th style="min-width:230px">上次结果</th><th style="width:200px">操作</th></tr></thead><tbody>';
++  jobs.forEach(function(j){
++    h += '<tr>' +
++      '<td><b>' + esc(j.name) + '</b>' +
++        '<div class="sub" style="font-size:11px;color:var(--tx3)">' + esc(j.group || '') +
++        (j.desc ? ' · ' + esc(j.desc) : '') + '</div></td>' +
++      '<td><input type="time" value="' + esc(j.at) + '" data-sat="' + esc(j.id) + '"' +
++        ' style="width:96px;background:var(--bg2);color:var(--tx);border:1px solid var(--line);border-radius:6px;padding:3px 6px"' +
++        (j.enabled ? '' : ' disabled') + '>' +
++        (j.custom ? '<div class="sub" style="font-size:11px;color:var(--warn-on)">默认 ' + esc(j.default_at) + '</div>' : '') + '</td>' +
++      '<td style="font-size:12px">+' + j.window + ' 分钟<div class="sub" style="font-size:11px;color:var(--tx3)">每 ' + j.retry + ' 分钟重试</div></td>' +
++      '<td><span style="color:var(--' + phaseCls(j.phase) + ');font-weight:600">' +
++        phaseDot(j.phase) + ' ' + esc(j.phase_text) + '</span>' +
++        '<div class="sub" style="font-size:11px;color:var(--tx3)">下次 ' + esc(j.enabled ? j.next : '—') + '</div></td>' +
++      '<td style="font-size:11px;color:var(--tx2);max-width:320px;word-break:break-all">' + esc(j.last_result || '—') + '</td>' +
++      '<td><button class="btn" style="padding:2px 8px;font-size:11px" data-srun="' + esc(j.id) + '"' +
++        (j.running ? ' disabled' : '') + '>' + (j.running ? '运行中…' : '▶ 立即执行') + '</button> ' +
++        '<button class="btn" style="padding:2px 8px;font-size:11px" data-stog="' + esc(j.id) + '" data-on="' + (j.enabled ? '1' : '0') + '">' +
++        (j.enabled ? '停用' : '启用') + '</button>' +
++        ((j.custom || !j.enabled) ? ' <button class="btn" style="padding:2px 8px;font-size:11px" data-srst="' + esc(j.id) + '">还原</button>' : '') +
++      '</td></tr>';
++  });
++  h += '</tbody></table></div>';
++  h += '<div style="padding:10px 16px 14px;font-size:12px;color:var(--tx3);line-height:1.7">' +
++       '窗口：到点后多少分钟内仍算可执行/可重试（超时记「已错过」，次日重新开始）。' +
++       '「立即执行」不等定时，成功后同样记今日已完成；非交易日或上游未发布的任务会显示跳过/待发布原因。</div>';
++  h += '</div></div>';
++  el.innerHTML = h;
++
++  el.querySelectorAll('[data-sat]').forEach(function(inp){
++    inp.onchange = function(){
++      var v = inp.value; if(!v) return;
++      admApi('/schedule/' + encodeURIComponent(inp.dataset.sat), {
++        method:'PUT', headers:{'Content-Type':'application/json'},
++        body: JSON.stringify({at: v})
++      }).then(function(s){
++        wtToast('已改为 ' + v);
++        renderAdmSchedule(el, s);
++      }).catch(function(e){
++        alert('修改失败：' + errText(e));
++        loadAdmin(true);
++      });
++    };
++  });
++  el.querySelectorAll('[data-srun]').forEach(function(b){
++    b.onclick = function(){
++      b.disabled = true; b.textContent = '已提交…';
++      admApi('/schedule/' + encodeURIComponent(b.dataset.srun) + '/run', {method:'POST'})
++        .then(function(r){
++          if(!r.ok){ wtToast(r.note || '未能启动'); b.disabled = false; b.textContent = '▶ 立即执行'; return; }
++          wtToast(r.note || '已在后台开始');
++          setTimeout(function(){ if(admState.cur === 'schedule') loadAdmin(true); }, 1200);
++        }).catch(function(e){
++          alert('执行失败：' + errText(e));
++          b.disabled = false; b.textContent = '▶ 立即执行';
++        });
++    };
++  });
++  el.querySelectorAll('[data-stog]').forEach(function(b){
++    b.onclick = function(){
++      var on = b.dataset.on === '1';
++      admApi('/schedule/' + encodeURIComponent(b.dataset.stog), {
++        method:'PUT', headers:{'Content-Type':'application/json'},
++        body: JSON.stringify({enabled: !on})
++      }).then(function(s){
++        wtToast(on ? '已停用' : '已启用');
++        renderAdmSchedule(el, s);
++      }).catch(function(e){ alert('设置失败：' + errText(e)); });
++    };
++  });
++  el.querySelectorAll('[data-srst]').forEach(function(b){
++    b.onclick = function(){
++      admApi('/schedule/' + encodeURIComponent(b.dataset.srst), {method:'DELETE'})
++        .then(function(s){ wtToast('已还原默认'); renderAdmSchedule(el, s); })
++        .catch(function(e){ alert('还原失败：' + errText(e)); });
++    };
++  });
++  if(admSchedPoll){ clearInterval(admSchedPoll); admSchedPoll = null; }
++  if(jobs.some(function(j){ return j.running; })){
++    admSchedPoll = setInterval(function(){
++      if(admState.cur !== 'schedule'){ clearInterval(admSchedPoll); admSchedPoll = null; return; }
++      // 用户正在改时间时不重绘，避免把输入框冲掉
++      var ae = document.activeElement;
++      if(ae && ae.tagName === 'INPUT' && el.contains(ae)) return;
++      admApi('/schedule').then(function(s){
++        if(admState.cur === 'schedule') renderAdmSchedule(el, s);
++      }).catch(function(){});
++    }, 3000);
++  }
++}
++
+ /* ---------- 策略体检缓存 ---------- */
+ /* 体检缓存是单槽（按 days|forward|as_of 整份替换）。这个面板让管理员先看清
+    槽里现在装的是哪组参数，再决定预热还是清空——之前 e2e_strategy_eval 只预
