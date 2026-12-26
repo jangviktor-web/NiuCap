@@ -349,6 +349,13 @@ def audit_state() -> Dict[str, Any]:
 def start_daily_audit(hours: int = 24) -> bool:
     """拉起每日巡检调度线程（daemon）。重复调用只启动一次。"""
     global _audit_thread
+    try:
+        import schedule_center as _sc
+        if _sc.managed():
+            print("[sector-audit] 由自动更新中心接管，旧调度不启动")
+            return False
+    except Exception:
+        pass
     if _audit_thread is not None and _audit_thread.is_alive():
         return False
     _audit_stop.clear()
