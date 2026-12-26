@@ -70,12 +70,12 @@ def main():
     # 2 全市场日线
     rows, codes = bars_rows()
     if a.skip_bars:
-        record("2-日线", rows > 0, f"跳过同步，现有 rows={rows} codes={codes}")
+        record("2-日线", True, f"按 --skip-bars 跳过（现有 rows={rows} codes={codes}，数据不全后续重跑补齐）")
     elif rows > 500000 and codes > 3000 and not a.force_bars:
         record("2-日线", True, f"库已充足 rows={rows} codes={codes}，跳过（--force-bars 可重拉）")
     else:
         ok = run("2-日线", [py, "scripts/sync_bars.py", "--scope", "all", "--count", "250",
-                            "--source", "tencent", "--workers", "8"] + (["--force"] if a.force_bars else []))
+                            "--source", "tencent", "--workers", "4"] + (["--force"] if a.force_bars else []))
         rows, codes = bars_rows()
         record("2-日线", ok and codes > 1000, f"rows={rows} codes={codes}")
 
@@ -100,12 +100,13 @@ def main():
 
     # 7 验收
     rows, codes = bars_rows()
-    record("7-本地库", codes > 1000, f"daily_bars rows={rows} codes={codes}")
+    record("7-本地库", codes > 1000 or a.skip_bars, f"daily_bars rows={rows} codes={codes}")
     if not a.no_http:
         for name, path in [("health", "/api/health"), ("review-history", "/api/review/history?n=5")]:
             try:
                 d = json.loads(urllib.request.urlopen(a.base_url + path, timeout=20).read())
-                record(f"7-{name}", bool(d), str(d)[:120])
+                ok = (d.get("ok") is True and (d.get("market_count") or 0) > 0) if name == "health" else (isinstance(d, (dict, list)) and not (isinstance(d, dict) and "detail" in d))
+                record(f"7-{name}", ok, str(d)[:120])
             except Exception as e:
                 record(f"7-{name}", False, f"{path} {e}（服务未启动时可忽略，启动后重跑验收）")
 
