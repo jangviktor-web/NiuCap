@@ -98,10 +98,12 @@ def _breadth() -> Dict[str, Any]:
     速查当时也只有 changedist 这一条依赖，同样空）。修复：失败重试一次（间隔
     1.5s），仍失败打日志并把空结构显式返回，让 capture 能感知后择机补数。
     """
+    import westock
+    if not westock.CLI_AVAILABLE:
+        return _breadth_local()
     last_err = ""
     for attempt in range(2):
         try:
-            import westock
             d = westock.changedist() or {}
             br = _breadth_pick(d)
             if _breadth_ok(br):
@@ -112,6 +114,37 @@ def _breadth() -> Dict[str, Any]:
         if attempt == 0:
             time.sleep(1.5)
     print(f"[review] 涨跌分布取数失败（已重试 1 次）：{last_err}")
+    return _breadth_local()
+
+
+def _breadth_local() -> Dict[str, Any]:
+    """westock CLI / 东财不可达时，用内置股票池的实时快照本地统计涨跌家数。"""
+    rows = _market_rows()
+    if rows:
+        up = down = flat = up_limit = down_limit = 0
+        for r in rows:
+            cp = r.get("change_pct")
+            if cp is None:
+                continue
+            cp = float(cp)
+            if cp > 0:
+                up += 1
+            elif cp < 0:
+                down += 1
+            else:
+                flat += 1
+            lim = _limit_pct_rd(r.get("code", ""))
+            if cp >= lim - 0.2:
+                up_limit += 1
+            elif cp <= -(lim - 0.2):
+                down_limit += 1
+        total = up + down + flat
+        br = {"up": up, "down": down, "flat": flat,
+              "up_limit": up_limit, "down_limit": down_limit,
+              "up_ratio": round(up / total * 100, 2) if total else None,
+              "turnover_yi": None, "turnover_delta_yi": None}
+        if _breadth_ok(br):
+            return br
     return _breadth_pick({})
 
 
