@@ -13,7 +13,7 @@
 import argparse, json, os, shutil, subprocess, sys, time, urllib.request, webbrowser
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-CORE_DEPS = ["fastapi>=0.100", "uvicorn>=0.23", "requests>=2.28", "numpy>=1.24", "pandas>=1.5", "pymysql>=1.1.0"]
+CORE_DEPS = ["fastapi>=0.100", "uvicorn>=0.23", "requests>=2.28", "numpy>=1.24", "pandas>=1.5", "pymysql>=1.1.0", "akshare>=1.18"]
 
 def banner(n, title):
     print(f"\n{'='*56}\n  第 {n}/7 步：{title}\n{'='*56}", flush=True)
@@ -25,7 +25,12 @@ def ask(auto, prompt="按回车继续（Ctrl+C 退出）"):
 
 def run(cmd, timeout=None):
     print("  $", " ".join(cmd), flush=True)
-    return subprocess.run(cmd, cwd=ROOT, timeout=timeout).returncode == 0
+    try:
+        return subprocess.run(cmd, cwd=ROOT, timeout=timeout).returncode == 0
+    except subprocess.TimeoutExpired:
+        print(f"  ⏱ 超时（{timeout}s），重跑本步即可"); return False
+    except Exception as e:
+        print(f"  ⚠️ 执行异常：{e}"); return False
 
 def main():
     ap = argparse.ArgumentParser()
@@ -51,6 +56,9 @@ def main():
         print("  跳过（--skip-deps）")
     else:
         ok = run([sys.executable, "-m", "pip", "install", "--quiet"] + CORE_DEPS, timeout=900)
+        if not ok:
+            print("  可能是新系统 pip 保护（PEP 668），自动加 --break-system-packages 重试…")
+            ok = run([sys.executable, "-m", "pip", "install", "--quiet", "--break-system-packages"] + CORE_DEPS, timeout=900)
         print("  ✅ 依赖装好" if ok else "  ⚠️ 依赖安装有失败，检查网络后重跑本引导即可（已装的不会重装）")
         print("  说明：eltdx/quantalib/pywebview 是可选增强，云环境装不上也不影响运行，已自动跳过。")
     ask(a.yes)
@@ -86,10 +94,12 @@ def main():
     healthy = False
     if not a.no_start:
         for i in range(40):
+            if proc and proc.poll() is not None:
+                print("  ❌ 服务启动失败（端口可能被占），换 --port 8900 重跑"); break
             try:
                 d = json.loads(urllib.request.urlopen(f"http://127.0.0.1:{a.port}/api/health", timeout=5).read())
                 print(f"  health: ok={d.get('ok')} market_count={d.get('market_count')} loading={d.get('loading')}")
-                if d.get("ok"): healthy = True; break
+                if d.get("ok") and (d.get("market_count") or 0) > 0: healthy = True; break
             except Exception:
                 pass
             time.sleep(3)
@@ -100,14 +110,16 @@ def main():
     banner(7, "完成！接下来")
     url = f"http://127.0.0.1:{a.port}"
     print(f"""  🌐 打开面板：{url}（云项目用平台给的分享链接）
-  🔐 首次登录后立刻改管理员密码（后台管理里改），默认密码不要留在公网。
+  🔐 首次登录：admin / 123456，登录后立刻在后台改掉，默认密码不要留在公网。
   ⏰ 自动更新：后台管理 → 系统配置 → 自动更新，12 个任务默认全开（交易日自动跑）。
   📖 详细说明/故障排查：docs/DEPLOY_GUIDE.md 与 docs/workbuddy-first-deploy-activation.md
   🔁 以后更新代码后，重跑：python3 scripts/deploy_wizard.py --yes --skip-bars""")
     if healthy and not a.yes:
         try: webbrowser.open(url)
         except Exception: pass
-    if proc:
+    if proc and a.yes:
+        print(f"\n  服务已后台启动（pid {proc.pid}），引导结束。停止：kill {proc.pid}")
+    elif proc:
         print("\n  服务运行中，按 Ctrl+C 停止。")
         try: proc.wait()
         except KeyboardInterrupt: proc.terminate()
