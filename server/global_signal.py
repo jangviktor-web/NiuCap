@@ -618,6 +618,13 @@ def start_daily(hours_unused: int = 0) -> bool:
     """
     global _thread, _stop
     import threading
+    try:
+        import schedule_center as _sc
+        if _sc.managed():
+            print("[global-signal] 由自动更新中心接管，旧调度不启动")
+            return False
+    except Exception:
+        pass
     if _thread is not None and _thread.is_alive():
         return False
     _stop = threading.Event()
