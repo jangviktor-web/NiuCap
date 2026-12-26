@@ -808,6 +808,13 @@ def start_daily() -> bool:
     启动时先补跑一次：白天重启/窗口内重启不丢当天的落库机会。
     """
     global _bb_thread
+    try:
+        import schedule_center as _sc
+        if _sc.managed():
+            print("[bullbear] 由自动更新中心接管，旧调度不启动")
+            return False
+    except Exception:
+        pass
     if _bb_thread is not None and _bb_thread.is_alive():
         return False
     _bb_stop.clear()
