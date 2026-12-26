@@ -1061,7 +1061,10 @@ A：本面板仅供量化学习与研究，不构成任何投资建议；虚拟�
 在 WorkBuddy 等云环境首次搭建时，代码层兜底（本地13维/涨跌分布/腾讯源回落/自动更新中心）已合并进仓库，数据初始化一条命令完成：
 
 ```bash
-python3 scripts/one_click_activate.py   # 种子池→全市场日线→国家队→复盘历史→温度/复盘缓存→调度自检→验收
+python3 scripts/deploy_wizard.py        # 小白引导（7步）
+python3 scripts/one_click_activate.py  # 只点亮数据   # 种子池→全市场日线→国家队→复盘历史→温度/复盘缓存→调度自检→验收
 ```
 
 幂等可重复跑；细节与故障排查见 [docs/workbuddy-first-deploy-activation.md](docs/workbuddy-first-deploy-activation.md)。
+
+小白部署指南（WorkBuddy/本地/云服务器三种方式）：[docs/DEPLOY_GUIDE.md](docs/DEPLOY_GUIDE.md)
