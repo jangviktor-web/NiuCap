@@ -603,6 +603,13 @@ def start_daily_verify(hours: int = 24) -> bool:
     判不出交易日（None）按开盘日处理——宁可白跑，不能因网络抖动整天不对账。
     """
     global _verify_thread
+    try:
+        import schedule_center as _sc
+        if _sc.managed():
+            print("[sector-verify] 由自动更新中心接管，旧调度不启动")
+            return False
+    except Exception:
+        pass
     if _verify_thread is not None and _verify_thread.is_alive():
         return False
     _verify_stop.clear()
