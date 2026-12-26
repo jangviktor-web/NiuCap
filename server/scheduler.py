@@ -46,11 +46,16 @@ def _now(ts: float) -> str:
 # ---------------------------------------------------------------- 状态读写
 
 def state() -> Dict[str, Any]:
-    """给管理页看的调度状态（不会触发任何实际任务）。"""
+    """给管理页看的调度状态（不会触发任何实际任务）。
+
+    统一自动更新中心运行时（schedule_center.managed()），以中心里 bars 任务
+    的时间/开关/结果为唯一口径 —— 否则「数据落库」面板会显示旧的
+    TICK_SYNC_BARS_AUTO（默认关），与实际每天自动落库的事实矛盾。
+    """
     import store as st
     today = _today()
     skip = st.meta_get(K_SKIP, "")
-    return {
+    base = {
         "enabled": _enabled(),
         "at": _run_at(),
         "last_try": st.meta_get(K_LAST_TRY, ""),
@@ -63,6 +68,26 @@ def state() -> Dict[str, Any]:
         "running": _running(),
         "next": _next_run_text(),
     }
+    try:
+        import schedule_center as sc
+        if sc.managed():
+            stt = sc.state()
+            job = next((j for j in stt.get("jobs") or [] if j.get("id") == "bars"), None)
+            if job:
+                base.update({
+                    "enabled": bool(job["enabled"]),
+                    "at": job["at"],
+                    "last_ok": job.get("last_ok") or base["last_ok"],
+                    "last_try": job.get("last_try") or base["last_try"],
+                    "last_result": job.get("last_result") or base["last_result"],
+                    "today_done": bool(job.get("done_today")),
+                    "running": bool(job.get("running")) or base["running"],
+                    "next": job.get("next") or base["next"],
+                    "managed_by": "schedule_center",
+                })
+    except Exception:
+        pass
+    return base
 
 
 def _running() -> bool:
@@ -128,12 +153,56 @@ def _run_at() -> str:
 
 # ---------------------------------------------------------------- 执行
 
+def _sync_via_tencent(sb, codes, count, workers: int = 8):
+    """腾讯逐只源兜底：与 scripts/sync_bars.py --source tencent 同一路径。
+
+    什么时候会走到：云端/容器连不上通达信 7709（eltdx 不可用）时。
+    带增量预筛——已到参考日的整只跳过，避免每天全量重拉 250 根。
+    """
+    import store as st
+    from collections import Counter
+    from concurrent.futures import ThreadPoolExecutor, as_completed
+
+    prog, ref = {}, ""
+    try:
+        prog = st.bars_progress(codes)
+        lasts = [p["last"] for p in prog.values() if p["last"]]
+        mode = Counter(lasts).most_common(1)[0][0] if lasts else ""
+        exp = sb._expected_last_date()
+        ref = max(mode, exp) if (mode and exp) else (mode or exp)
+        print(f"[sync-bars] 腾讯源增量预筛：参考日 {ref}"
+              f"（众数 {mode or '-'} / 期待 {exp or '-'}）")
+    except Exception as e:                      # noqa: BLE001
+        print(f"[sync-bars] 增量预筛失败（改为逐只全拉）：{e}")
+
+    ok = fail = bars = 0
+    failed = []
+    with ThreadPoolExecutor(max_workers=max(1, workers)) as ex:
+        futs = [ex.submit(sb.sync_one, c, count, prog, ref) for c in codes]
+        done = 0
+        for f in as_completed(futs):
+            r = f.result()
+            done += 1
+            if r.get("ok"):
+                ok += 1
+                bars += int(r.get("bars") or 0)
+            else:
+                fail += 1
+                failed.append(r)
+            if done % 200 == 0:
+                print(f"[sync-bars] 腾讯源进度 {done}/{len(codes)} 成功 {ok} 失败 {fail}")
+    return ok, fail, bars, failed
+
+
 def _do_sync(scope: str, count: int) -> Dict[str, Any]:
     """同步跑一次落库（阻塞）。返回结果摘要。
 
     sync_bars.sync_via_eltdx 返回 (ok, fail, total_bars, failed_list)，
     四个位置别弄错——第二个是【失败数】不是总数，曾因此把 300 只全成功
     显示成 "300/0"（看着像全军覆没）。
+
+    源策略：先走 eltdx 批量（全市场 ~16s）；不可用时回落腾讯逐只源
+    （云端沙箱连不上 7709 的实际情况），带增量预筛，避免整天落库失败。
     """
     import sys, os
     _root = getattr(sys, "_MEIPASS", None) or os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -143,14 +212,20 @@ def _do_sync(scope: str, count: int) -> Dict[str, Any]:
     import sync_bars as sb
 
     codes = sb.pick_codes(scope, "")
-    res = sb.sync_via_eltdx(codes, count, workers=6)
-    ok = int(res[0]) if isinstance(res, tuple) and len(res) > 0 else 0
-    fail = int(res[1]) if isinstance(res, tuple) and len(res) > 1 else 0
-    bars = int(res[2]) if isinstance(res, tuple) and len(res) > 2 else 0
+    src = "eltdx"
+    try:
+        res = sb.sync_via_eltdx(codes, count, workers=6)
+        ok = int(res[0]) if isinstance(res, tuple) and len(res) > 0 else 0
+        fail = int(res[1]) if isinstance(res, tuple) and len(res) > 1 else 0
+        bars = int(res[2]) if isinstance(res, tuple) and len(res) > 2 else 0
+    except Exception as e:                      # noqa: BLE001
+        print(f"[sync-bars] eltdx 不可用（{type(e).__name__}: {e}），回落腾讯源")
+        src = "tencent"
+        ok, fail, bars, _failed = _sync_via_tencent(sb, codes, count)
     # 键名用 synced 而不是 ok：run_now 要返回 {"ok": True/False} 表示成败，
     # 这里若也叫 ok（成功家数），**r 展开时会把成败标志覆盖成 5568 这种数字
     return {"scope": scope, "count": count, "synced": ok, "fail": fail,
-            "bars": bars, "total": ok + fail}
+            "bars": bars, "total": ok + fail, "source": src}
 
 
 def run_now(scope: str = "all", count: int = 250, manual: bool = False) -> Dict[str, Any]:
@@ -335,6 +410,12 @@ def is_trading_day(now=None) -> Optional[bool]:
 def _tick():
     import store as st
 
+    try:
+        import schedule_center as _sc
+        if _sc.managed():
+            return                  # 统一自动更新中心接管，避免两处同时落库
+    except Exception:
+        pass
     if not _enabled():
         return
     today = _today()
@@ -373,6 +454,13 @@ def _tick():
 def start():
     """幂等启动。已启动则直接返回。"""
     global _thread
+    try:
+        import schedule_center as _sc
+        if _sc.managed():
+            print("[sync-bars] 每日落库由自动更新中心接管，旧调度不启动")
+            return False
+    except Exception:
+        pass
     if _thread and _thread.is_alive():
         return False
     _stop.clear()
