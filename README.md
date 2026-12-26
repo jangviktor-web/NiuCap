@@ -314,7 +314,7 @@ python server/run.py          # 或 ./deploy.sh（后台常驻 + 可选 Cloudfla
 
 ---
 
-## ☁️ 云项目一键点亮
+## ☁ 云项目一键点亮
 
 ![WorkBuddy 一步步部署录屏](docs/demo/deploy-workbuddy.gif)
 
